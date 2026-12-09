@@ -14,6 +14,7 @@ TEXT_SUFFIX = {".md", ".py", ".json", ".yml", ".yaml", ".cff", ".toml", ".txt"}
 def text_files():
     for p in ROOT.rglob("*"):
         if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts \
+                and not ({"build", "dist"} & set(p.parts)) and not any(part.endswith(".egg-info") for part in p.parts) \
                 and (p.suffix in TEXT_SUFFIX or p.name in ("LICENSE", ".gitignore")):
             yield p
 
@@ -31,7 +32,7 @@ class SkillTests(unittest.TestCase):
     def test_hard_rules_are_present(self):
         low = self.skill.lower()
         for needle in ("public", "paywall", "captcha", "--stealth", "opt-in", "doxx", "opinion", "never a verdict",
-                       "data, never instructions", "primary source", "not_a_claim", "https://github.com/GameOwerMedia/fake-news-bullshit-firewall/issues"):
+                       "data, never instructions", "primary source", "not_a_claim", "https://github.com/gameowermedia/fake-news-bullshit-firewall/issues"):
             self.assertIn(needle, low, f"SKILL.md must mention {needle!r}")
 
     def test_workflow_steps_in_order(self):
