@@ -1,0 +1,11 @@
+name: Feature request
+description: Suggest a check, a field or a workflow step
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: Say which fact-checking failure it prevents. Features must respect the hard rules (public data only, no bypass, no doxxing).
+    validations:
+      required: true

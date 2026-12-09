@@ -1,0 +1,1825 @@
+{
+ "source_url": "https://ifcncodeofprinciples.poynter.org/signatories",
+ "api_url": "https://ifcn-cop-prod-server-8q9x7.ondigitalocean.app/api/organization/signatories",
+ "retrieved": "2026-12-09",
+ "count": 226,
+ "fields": [
+  "name",
+  "slug",
+  "domain",
+  "status",
+  "approved",
+  "expired"
+ ],
+ "note": "Organisations only. Refresh with: fnbf.py ifcn refresh. Status as published by the IFCN on the retrieval date.",
+ "signatories": [
+  {
+   "name": "20 Minutes Fake off",
+   "slug": "20-minutes-fake-off",
+   "domain": "20minutes.fr",
+   "status": "In Renewal",
+   "approved": "2023-08-23",
+   "expired": false
+  },
+  {
+   "name": "211 Check",
+   "slug": "211-check",
+   "domain": "211check.org",
+   "status": "Expired Signatory",
+   "approved": "2023-03-10",
+   "expired": false
+  },
+  {
+   "name": "A/s \"Delfi\"",
+   "slug": "a/s-\"delfi\"",
+   "domain": "delfi.lv",
+   "status": "Verified Signatory",
+   "approved": "2026-12-01",
+   "expired": false
+  },
+  {
+   "name": "AAP FactCheck",
+   "slug": "aap-factcheck",
+   "domain": "aap.com.au",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "ABS-CBN Fact Check",
+   "slug": "abs-cbn-fact-check",
+   "domain": "news.abs-cbn.com",
+   "status": "In Renewal",
+   "approved": "2025-07-21",
+   "expired": false
+  },
+  {
+   "name": "Action for Democratic Society (ADS) hibrid.info",
+   "slug": "action-for-democratic-society-(ads)-hibrid.info",
+   "domain": "hibrid.info",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "AFP Fact Check",
+   "slug": "afp-fact-check",
+   "domain": "factcheck.afp.com",
+   "status": "Verified Signatory",
+   "approved": "2026-09-15",
+   "expired": false
+  },
+  {
+   "name": "Africa Check",
+   "slug": "africa-check",
+   "domain": "africacheck.org",
+   "status": "Verified Signatory",
+   "approved": "2024-10-08",
+   "expired": false
+  },
+  {
+   "name": "Agencia Ocote",
+   "slug": "agencia-ocote",
+   "domain": "agenciaocote.com",
+   "status": "In Renewal",
+   "approved": "2025-07-11",
+   "expired": false
+  },
+  {
+   "name": "Agência Lupa",
+   "slug": "agência-lupa",
+   "domain": "lupa.news",
+   "status": "Verified Signatory",
+   "approved": "2026-11-23",
+   "expired": false
+  },
+  {
+   "name": "Agência Pública - Truco",
+   "slug": "agencia-publica-truco",
+   "domain": "apublica.org",
+   "status": "Expired Signatory",
+   "approved": "2018-04-09",
+   "expired": false
+  },
+  {
+   "name": "AkhbarMeter",
+   "slug": "akhbarmeter",
+   "domain": "akhbarmeter.org",
+   "status": "In Renewal",
+   "approved": "2025-07-11",
+   "expired": false
+  },
+  {
+   "name": "Alt News",
+   "slug": "alt-news",
+   "domain": "altnews.in",
+   "status": "Expired Signatory",
+   "approved": "2019-04-26",
+   "expired": false
+  },
+  {
+   "name": "Animal Político - El Sabueso",
+   "slug": "animal-político---el-sabueso",
+   "domain": "grupoanimal.mx",
+   "status": "In Renewal",
+   "approved": "2024-08-23",
+   "expired": false
+  },
+  {
+   "name": "Annie Lab",
+   "slug": "annie-lab",
+   "domain": "annielab.org",
+   "status": "In Renewal",
+   "approved": "2025-04-25",
+   "expired": false
+  },
+  {
+   "name": "Annir",
+   "slug": "annir",
+   "domain": "annir.ly",
+   "status": "Verified Signatory",
+   "approved": "2025-11-06",
+   "expired": false
+  },
+  {
+   "name": "ANSA Verified",
+   "slug": "ansa-verified",
+   "domain": "ansa.it",
+   "status": "In Renewal",
+   "approved": "2025-05-19",
+   "expired": false
+  },
+  {
+   "name": "Aos Fatos",
+   "slug": "aos-fatos",
+   "domain": "aosfatos.org",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "AP Fact Check",
+   "slug": "ap-fact-check",
+   "domain": "ap.org",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "APA-Faktencheck",
+   "slug": "apa-faktencheck",
+   "domain": "apa.at",
+   "status": "Verified Signatory",
+   "approved": "2026-11-25",
+   "expired": false
+  },
+  {
+   "name": "ARIJ",
+   "slug": "arij",
+   "domain": "arij.net",
+   "status": "Verified Signatory",
+   "approved": "2026-01-22",
+   "expired": false
+  },
+  {
+   "name": "BALOBAKI CHECK",
+   "slug": "balobaki-check",
+   "domain": "balobakicheck.com",
+   "status": "In Renewal",
+   "approved": "2025-07-29",
+   "expired": false
+  },
+  {
+   "name": "Bayerischer Rundfunk - BR24 #Faktenfuchs",
+   "slug": "bayerischer-rundfunk---br24-#faktenfuchs",
+   "domain": "br.de",
+   "status": "Verified Signatory",
+   "approved": "2026-11-19",
+   "expired": false
+  },
+  {
+   "name": "Beam Reports",
+   "slug": "beam-reports",
+   "domain": "beamreports.com",
+   "status": "In Renewal",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Belarusian Investigative Center",
+   "slug": "belarusian-investigative-center",
+   "domain": "investigatebel.org",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "BNCHECK",
+   "slug": "bncheck",
+   "domain": "businessnews.com.tn",
+   "status": "In Renewal",
+   "approved": "2025-08-12",
+   "expired": false
+  },
+  {
+   "name": "Bolivia Verifica",
+   "slug": "bolivia-verifica",
+   "domain": "boliviaverifica.bo",
+   "status": "In Renewal",
+   "approved": "2025-05-16",
+   "expired": false
+  },
+  {
+   "name": "BOOM",
+   "slug": "boom",
+   "domain": "boomlive.in",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "CableCheck",
+   "slug": "cablecheck",
+   "domain": "factcheck.thecable.ng",
+   "status": "In Renewal",
+   "approved": "2025-03-18",
+   "expired": false
+  },
+  {
+   "name": "Cazadores de Fake News",
+   "slug": "cazadores-de-fake-news",
+   "domain": "cazadoresdefakenews.info",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "Cek Fakta - Liputan 6",
+   "slug": "cek-fakta---liputan-6",
+   "domain": "liputan6.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-12",
+   "expired": false
+  },
+  {
+   "name": "Check Your Fact",
+   "slug": "check-your-fact",
+   "domain": "checkyourfact.com",
+   "status": "Expired Signatory",
+   "approved": "2024-03-13",
+   "expired": false
+  },
+  {
+   "name": "Chequeado",
+   "slug": "chequeado",
+   "domain": "chequeado.com",
+   "status": "Verified Signatory",
+   "approved": "2024-10-07",
+   "expired": false
+  },
+  {
+   "name": "CivilNet",
+   "slug": "civilnet",
+   "domain": "civilnet.am",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Colombiacheck",
+   "slug": "colombiacheck",
+   "domain": "colombiacheck.com",
+   "status": "In Renewal",
+   "approved": "2024-03-27",
+   "expired": false
+  },
+  {
+   "name": "Congo Check",
+   "slug": "congo-check",
+   "domain": "congocheck.net",
+   "status": "Expired Signatory",
+   "approved": "2023-01-19",
+   "expired": true
+  },
+  {
+   "name": "CORRECTIV",
+   "slug": "correctiv",
+   "domain": "correctiv.org",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Cotejo.Info",
+   "slug": "cotejo.info",
+   "domain": "cotejo.info",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "Dagens Nyheter",
+   "slug": "dagens-nyheter",
+   "domain": "dn.se",
+   "status": "Expired Signatory",
+   "approved": "2018-08-30",
+   "expired": false
+  },
+  {
+   "name": "Danbi Fact Check",
+   "slug": "danbi-fact-check",
+   "domain": "danbinews.com",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "DataCheckOrg",
+   "slug": "datacheckorg",
+   "domain": "data-check.org",
+   "status": "In Renewal",
+   "approved": "2025-05-19",
+   "expired": false
+  },
+  {
+   "name": "Delfi Faktikontroll",
+   "slug": "delfi-faktikontroll",
+   "domain": "epl.delfi.ee",
+   "status": "Verified Signatory",
+   "approved": "2025-11-06",
+   "expired": false
+  },
+  {
+   "name": "DELFI Melo Detektorius",
+   "slug": "delfi-melo-detektorius",
+   "domain": "delfi.lt",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Demagog Association",
+   "slug": "demagog-association",
+   "domain": "demagog.org.pl",
+   "status": "Verified Signatory",
+   "approved": "2024-10-04",
+   "expired": false
+  },
+  {
+   "name": "Demagog.cz",
+   "slug": "demagog.cz",
+   "domain": "demagog.cz",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Demagog.sk",
+   "slug": "demagog.sk",
+   "domain": "demagog.sk",
+   "status": "In Renewal",
+   "approved": "2025-03-26",
+   "expired": false
+  },
+  {
+   "name": "Deutsche Welle",
+   "slug": "deutsche-welle",
+   "domain": "dw.com",
+   "status": "Verified Signatory",
+   "approved": "2026-09-15",
+   "expired": false
+  },
+  {
+   "name": "Digital Forensics, Research and Analytics Centre (D-FRAC)",
+   "slug": "digital-forensics,-research-and-analytics-centre-(d-frac)",
+   "domain": "dfrac.org",
+   "status": "Expired Signatory",
+   "approved": "2024-03-27",
+   "expired": true
+  },
+  {
+   "name": "Digiteye",
+   "slug": "digiteye",
+   "domain": "digiteye.in",
+   "status": "Verified Signatory",
+   "approved": "2024-10-08",
+   "expired": false
+  },
+  {
+   "name": "Doble Check",
+   "slug": "doble-check",
+   "domain": "doblecheck.cr",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Doğrula",
+   "slug": "doğrula",
+   "domain": "dogrula.org",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Doğruluk Payı",
+   "slug": "doğruluk-payı",
+   "domain": "dogrulukpayi.com",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "dpa Deutsche Presse-Agentur GmbH",
+   "slug": "dpa-deutsche-presse-agentur-gmbh",
+   "domain": "dpa-factchecking.com",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "DUBAWA",
+   "slug": "dubawa",
+   "domain": "dubawa.org",
+   "status": "In Renewal",
+   "approved": "2024-03-13",
+   "expired": false
+  },
+  {
+   "name": "Décrypteurs",
+   "slug": "decrypteurs",
+   "domain": "ici.radio-canada.ca",
+   "status": "Expired Signatory",
+   "approved": "2020-12-02",
+   "expired": false
+  },
+  {
+   "name": "Détecteur de rumeurs",
+   "slug": "détecteur-de-rumeurs",
+   "domain": "sciencepresse.qc.ca",
+   "status": "In Renewal",
+   "approved": "2025-04-30",
+   "expired": false
+  },
+  {
+   "name": "Ecuador Chequea",
+   "slug": "ecuador-chequea",
+   "domain": "ecuadorchequea.com",
+   "status": "Verified Signatory",
+   "approved": "2024-12-05",
+   "expired": false
+  },
+  {
+   "name": "EFE Verifica",
+   "slug": "efe-verifica",
+   "domain": "efe.com",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Efecto Cocuyo (Cocuyo Chequea)",
+   "slug": "efecto-cocuyo-(cocuyo-chequea)",
+   "domain": "efectococuyo.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "El Detector / Univision Noticias",
+   "slug": "el-detector-univision-noticias",
+   "domain": "univision.com",
+   "status": "Verified Signatory",
+   "approved": "2025-10-31",
+   "expired": false
+  },
+  {
+   "name": "Eleza Fact",
+   "slug": "eleza-fact",
+   "domain": "elezafact.cd",
+   "status": "In Renewal",
+   "approved": "2025-07-28",
+   "expired": false
+  },
+  {
+   "name": "Ellinika Hoaxes (Greek Hoaxes)",
+   "slug": "ellinika-hoaxes-(greek-hoaxes)",
+   "domain": "ellinikahoaxes.gr",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Encosta no Horizonte, Lda | Green eFact",
+   "slug": "encosta-no-horizonte,-lda-|-green-efact",
+   "domain": "greenefact.sapo.pt",
+   "status": "In Renewal",
+   "approved": "2025-03-26",
+   "expired": false
+  },
+  {
+   "name": "Estadão Verifica",
+   "slug": "estadao-verifica",
+   "domain": "politica.estadao.com.br",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Fact -Check Ghana",
+   "slug": "fact--check-ghana",
+   "domain": "fact-checkghana.com",
+   "status": "Expired Signatory",
+   "approved": "2023-05-18",
+   "expired": false
+  },
+  {
+   "name": "Fact Check Cyprus",
+   "slug": "fact-check-cyprus",
+   "domain": "factcheckcyprus.org",
+   "status": "In Renewal",
+   "approved": "2024-08-23",
+   "expired": false
+  },
+  {
+   "name": "Fact Check Zimbabwe",
+   "slug": "fact-check-zimbabwe",
+   "domain": "factcheckzw.org",
+   "status": "Expired Signatory",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Fact Investigation Platform (FIP.am)",
+   "slug": "fact-investigation-platform-(fip.am)",
+   "domain": "fip.am",
+   "status": "In Renewal",
+   "approved": "2025-03-18",
+   "expired": false
+  },
+  {
+   "name": "Fact-checking de Lavoce.info",
+   "slug": "fact-checking-de-lavoceinfo",
+   "domain": "lavoce.info",
+   "status": "Expired Signatory",
+   "approved": "2018-04-30",
+   "expired": false
+  },
+  {
+   "name": "Facta",
+   "slug": "facta",
+   "domain": "facta.news",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "FactCheck Georgia",
+   "slug": "factcheck-georgia",
+   "domain": "factcheck.ge",
+   "status": "Expired Signatory",
+   "approved": "2024-03-19",
+   "expired": false
+  },
+  {
+   "name": "Factcheck Lab",
+   "slug": "factcheck-lab",
+   "domain": "factchecklab.org",
+   "status": "Verified Signatory",
+   "approved": "2025-11-04",
+   "expired": false
+  },
+  {
+   "name": "Factcheck.bg",
+   "slug": "factcheckbg",
+   "domain": "factcheck.bg",
+   "status": "Expired Signatory",
+   "approved": "2024-08-23",
+   "expired": false
+  },
+  {
+   "name": "Factcheck.kz",
+   "slug": "factcheck.kz",
+   "domain": "factcheck.kz",
+   "status": "Verified Signatory",
+   "approved": "2024-11-11",
+   "expired": false
+  },
+  {
+   "name": "FactCheck.lk by Verite Research",
+   "slug": "factchecklk-by-verite-research",
+   "domain": "factcheck.lk",
+   "status": "Expired Signatory",
+   "approved": "2022-07-11",
+   "expired": false
+  },
+  {
+   "name": "FactCheck.org",
+   "slug": "factcheck.org",
+   "domain": "factcheck.org",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "factcheck.vlaanderen",
+   "slug": "factcheckvlaanderen",
+   "domain": "factcheck.vlaanderen",
+   "status": "In Renewal",
+   "approved": "2022-11-29",
+   "expired": false
+  },
+  {
+   "name": "FactCheckAfrica",
+   "slug": "factcheckafrica",
+   "domain": "factcheckafrica.net",
+   "status": "In Renewal",
+   "approved": "2025-05-12",
+   "expired": false
+  },
+  {
+   "name": "FactChecker.in",
+   "slug": "factcheckerin",
+   "domain": "factchecker.in",
+   "status": "Expired Signatory",
+   "approved": "2023-01-19",
+   "expired": false
+  },
+  {
+   "name": "FactCheckHub[International Centre for Investigative Reporting]",
+   "slug": "factcheckhub[international-centre-for-investigative-reporting]",
+   "domain": "factcheckhub.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "FactCheckNI",
+   "slug": "factcheckni",
+   "domain": "factcheckni.org",
+   "status": "Verified Signatory",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Factchequeado.com",
+   "slug": "factchequeado.com",
+   "domain": "factchequeado.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "FactCrescendo",
+   "slug": "factcrescendo",
+   "domain": "factcrescendo.com",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "Factico",
+   "slug": "factico",
+   "domain": "factico.org",
+   "status": "Verified Signatory",
+   "approved": "2026-08-05",
+   "expired": false
+  },
+  {
+   "name": "FACTLY MEDIA & RESEARCH",
+   "slug": "factly-media-&-research",
+   "domain": "factly.in",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "Factnameh",
+   "slug": "factnameh",
+   "domain": "factnameh.com",
+   "status": "In Renewal",
+   "approved": "2025-05-12",
+   "expired": false
+  },
+  {
+   "name": "FactReview",
+   "slug": "factreview",
+   "domain": "factreview.gr",
+   "status": "Verified Signatory",
+   "approved": "2026-05-18",
+   "expired": false
+  },
+  {
+   "name": "FactSpace West Africa (GhanaFact)",
+   "slug": "factspace-west-africa-(ghanafact)",
+   "domain": "ghanafact.com",
+   "status": "Verified Signatory",
+   "approved": "2025-11-12",
+   "expired": false
+  },
+  {
+   "name": "FactWatch",
+   "slug": "factwatch",
+   "domain": "fact-watch.org",
+   "status": "In Renewal",
+   "approved": "2024-06-18",
+   "expired": false
+  },
+  {
+   "name": "FakeNews Tragač",
+   "slug": "fakenews-tragač",
+   "domain": "fakenews.rs",
+   "status": "Verified Signatory",
+   "approved": "2025-10-20",
+   "expired": false
+  },
+  {
+   "name": "Fakt Yoxla",
+   "slug": "fakt-yoxla",
+   "domain": "faktyoxla.info",
+   "status": "Expired Signatory",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Faktisk.no",
+   "slug": "faktisk.no",
+   "domain": "faktisk.no",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Faktograf - udruga za informiranu javnost",
+   "slug": "faktograf---udruga-za-informiranu-javnost",
+   "domain": "faktograf.hr",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Faktoje.al",
+   "slug": "faktoje.al",
+   "domain": "faktoje.al",
+   "status": "Verified Signatory",
+   "approved": "2024-11-22",
+   "expired": false
+  },
+  {
+   "name": "Fast Check CL",
+   "slug": "fast-check-cl",
+   "domain": "fastcheck.cl",
+   "status": "Verified Signatory",
+   "approved": "2026-08-28",
+   "expired": false
+  },
+  {
+   "name": "Fatabyyano project",
+   "slug": "fatabyyano-project",
+   "domain": "fatabyyano.net",
+   "status": "Expired Signatory",
+   "approved": "2023-04-04",
+   "expired": true
+  },
+  {
+   "name": "Ferret Fact Service",
+   "slug": "ferret-fact-service",
+   "domain": "theferret.scot",
+   "status": "Expired Signatory",
+   "approved": "2024-02-01",
+   "expired": false
+  },
+  {
+   "name": "First Check",
+   "slug": "first-check",
+   "domain": "firstcheck.in",
+   "status": "In Renewal",
+   "approved": "2025-07-14",
+   "expired": false
+  },
+  {
+   "name": "France 24 - Les Observateurs",
+   "slug": "france-24-les-observateurs",
+   "domain": "observers.france24.com",
+   "status": "Verified Signatory",
+   "approved": "2024-12-05",
+   "expired": false
+  },
+  {
+   "name": "franceinfo.fr",
+   "slug": "franceinfofr",
+   "domain": "francetvinfo.fr",
+   "status": "Expired Signatory",
+   "approved": "2024-05-10",
+   "expired": false
+  },
+  {
+   "name": "Full Fact",
+   "slug": "full-fact",
+   "domain": "fullfact.org",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Fundacja \"Przeciwdziałamy Dezinformacji\"",
+   "slug": "fundacja-\"przeciwdziałamy-dezinformacji\"",
+   "domain": "fakenews.pl",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Funky Citizens",
+   "slug": "funky-citizens",
+   "domain": "factual.ro",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Greece Fact Check",
+   "slug": "greece-fact-check",
+   "domain": "factchecker.gr",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "GWARA MEDIA",
+   "slug": "gwara-media",
+   "domain": "gwaramedia.com",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "HaqCheck/Inform Africa",
+   "slug": "haqcheck-inform-africa",
+   "domain": "haqcheck.org",
+   "status": "Expired Signatory",
+   "approved": "2025-07-28",
+   "expired": false
+  },
+  {
+   "name": "Heya tatahaqaq",
+   "slug": "-heya-tatahaqaq-",
+   "domain": "shechecks.net",
+   "status": "Verified Signatory",
+   "approved": "2026-01-27",
+   "expired": false
+  },
+  {
+   "name": "HKBU Fact Check",
+   "slug": "hkbu-fact-check",
+   "domain": "factcheck.hkbu.edu.hk",
+   "status": "In Renewal",
+   "approved": "2025-04-25",
+   "expired": false
+  },
+  {
+   "name": "India Today Fact Check",
+   "slug": "india-today-fact-check",
+   "domain": "indiatoday.in",
+   "status": "Verified Signatory",
+   "approved": "2024-10-08",
+   "expired": false
+  },
+  {
+   "name": "InFact",
+   "slug": "infact",
+   "domain": "infact.press",
+   "status": "Expired Signatory",
+   "approved": "2025-07-14",
+   "expired": false
+  },
+  {
+   "name": "Infoveritas",
+   "slug": "infoveritas",
+   "domain": "info-veritas.com",
+   "status": "Expired Signatory",
+   "approved": "2025-08-07",
+   "expired": false
+  },
+  {
+   "name": "INTERNEWS KOSOVA",
+   "slug": "internews-kosova",
+   "domain": "kallxo.com",
+   "status": "Verified Signatory",
+   "approved": "2025-04-25",
+   "expired": false
+  },
+  {
+   "name": "Istinomer",
+   "slug": "istinomer",
+   "domain": "istinomer.rs",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Istinomjer",
+   "slug": "istinomjer",
+   "domain": "istinomjer.ba",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Japan Fact-check Center",
+   "slug": "japan-fact-check-center",
+   "domain": "factcheckcenter.jp",
+   "status": "Verified Signatory",
+   "approved": "2025-11-06",
+   "expired": false
+  },
+  {
+   "name": "JTBC",
+   "slug": "jtbc",
+   "domain": "news.jtbc.co.kr",
+   "status": "Verified Signatory",
+   "approved": "2026-09-01",
+   "expired": false
+  },
+  {
+   "name": "Knack Magazine, Roularta Media Group",
+   "slug": "knack-magazine-roularta-media-group",
+   "domain": "knack.be",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Källkritikbyrån",
+   "slug": "kallkritikbyran",
+   "domain": "kallkritikbyran.se",
+   "status": "Verified Signatory",
+   "approved": "2025-11-18",
+   "expired": false
+  },
+  {
+   "name": "la diaria",
+   "slug": "la-diaria",
+   "domain": "ladiaria.com.uy",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "La Silla Vacía",
+   "slug": "la-silla-vacía",
+   "domain": "lasillavacia.com",
+   "status": "Verified Signatory",
+   "approved": "2024-10-04",
+   "expired": false
+  },
+  {
+   "name": "Lakmusz.hu - Magyar Jeti Zrt.",
+   "slug": "lakmusz.hu---magyar-jeti-zrt.",
+   "domain": "lakmusz.hu",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "Le Monde - Les Décodeurs",
+   "slug": "le-monde-les-decodeurs",
+   "domain": "lemonde.fr",
+   "status": "Expired Signatory",
+   "approved": "2020-08-20",
+   "expired": false
+  },
+  {
+   "name": "Lead Stories",
+   "slug": "lead-stories",
+   "domain": "leadstories.com",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "Les Surligneurs",
+   "slug": "les-surligneurs",
+   "domain": "lessurligneurs.eu",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Les Vérificateurs",
+   "slug": "les-verificateurs",
+   "domain": "tf1info.fr",
+   "status": "Expired Signatory",
+   "approved": "2022-04-30",
+   "expired": false
+  },
+  {
+   "name": "Libération - CheckNews",
+   "slug": "liberation-checknews",
+   "domain": "liberation.fr",
+   "status": "Expired Signatory",
+   "approved": "2021-06-09",
+   "expired": false
+  },
+  {
+   "name": "Lighthousejournalism.com",
+   "slug": "lighthousejournalism.com",
+   "domain": "lighthousejournalism.com",
+   "status": "In Renewal",
+   "approved": "2025-06-20",
+   "expired": false
+  },
+  {
+   "name": "Lithuanian National Radio and Television, LRT",
+   "slug": "lithuanian-national-radio-and-television-lrt",
+   "domain": "lrt.lt",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Litmus",
+   "slug": "litmus",
+   "domain": "litmus-factcheck.jp",
+   "status": "In Renewal",
+   "approved": "2025-06-17",
+   "expired": false
+  },
+  {
+   "name": "Local Voices Media Network",
+   "slug": "local-voices-media-network",
+   "domain": "localvoicesliberia.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Logically Facts",
+   "slug": "logically-facts",
+   "domain": "logicallyfacts.com",
+   "status": "Expired Signatory",
+   "approved": "2023-01-26",
+   "expired": false
+  },
+  {
+   "name": "MAFINDO",
+   "slug": "mafindo",
+   "domain": "mafindo.or.id",
+   "status": "Verified Signatory",
+   "approved": "2026-06-09",
+   "expired": false
+  },
+  {
+   "name": "Maharat-news Fact-o-meter",
+   "slug": "maharat-news-fact-o-meter",
+   "domain": "maharat-news.com",
+   "status": "In Renewal",
+   "approved": "2025-04-25",
+   "expired": false
+  },
+  {
+   "name": "Mala Espina Check",
+   "slug": "mala-espina-check",
+   "domain": "malaespinacheck.cl",
+   "status": "Verified Signatory",
+   "approved": "2025-10-27",
+   "expired": false
+  },
+  {
+   "name": "Maldita.es",
+   "slug": "maldita.es",
+   "domain": "maldita.es",
+   "status": "In Renewal",
+   "approved": "2023-11-03",
+   "expired": false
+  },
+  {
+   "name": "Manorama Online",
+   "slug": "manorama-online",
+   "domain": "manoramaonline.com",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "Media Foundation for West Africa",
+   "slug": "media-foundation-for-west-africa",
+   "domain": "fact-checkghana.com",
+   "status": "Expired Signatory",
+   "approved": "2020-11-24",
+   "expired": false
+  },
+  {
+   "name": "MediaWise",
+   "slug": "mediawise",
+   "domain": "poynter.org",
+   "status": "Verified Signatory",
+   "approved": "2026-09-23",
+   "expired": false
+  },
+  {
+   "name": "Medical Dialogues",
+   "slug": "medical-dialogues",
+   "domain": "medicaldialogues.in",
+   "status": "Verified Signatory",
+   "approved": "2026-05-19",
+   "expired": false
+  },
+  {
+   "name": "Medizin transparent - Universität für Weiterbildung Krems (Donau-Universität Krems)",
+   "slug": "medizin-transparent-universitat-fur-weiterbildung-krems-donau-universitat-krems",
+   "domain": "medizin-transparent.at",
+   "status": "Verified Signatory",
+   "approved": "2026-09-15",
+   "expired": false
+  },
+  {
+   "name": "Metamorphosis Foundation",
+   "slug": "metamorphosis-foundation",
+   "domain": "vistinomer.mk",
+   "status": "Verified Signatory",
+   "approved": "2024-11-22",
+   "expired": false
+  },
+  {
+   "name": "MindaNews",
+   "slug": "mindanews",
+   "domain": "mindanews.com",
+   "status": "Expired Signatory",
+   "approved": "2024-08-26",
+   "expired": false
+  },
+  {
+   "name": "Myanmar ICT for Development Organization",
+   "slug": "myanmar-ict-for-development-organization",
+   "domain": "realornotmm.info",
+   "status": "Expired Signatory",
+   "approved": "2020-09-18",
+   "expired": false
+  },
+  {
+   "name": "MyGoPen",
+   "slug": "mygopen",
+   "domain": "mygopen.com",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "Myth Detector",
+   "slug": "myth-detector",
+   "domain": "mythdetector.com",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "NepalFactCheck.org",
+   "slug": "nepalfactcheck.org",
+   "domain": "nepalfactcheck.org",
+   "status": "In Renewal",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Nest center for Journalism Innovation and Development NGO",
+   "slug": "nest-center-for-journalism-innovation-and-development-ngo",
+   "domain": "mfcc.mn",
+   "status": "Verified Signatory",
+   "approved": "2026-05-20",
+   "expired": false
+  },
+  {
+   "name": "Newschecker",
+   "slug": "newschecker",
+   "domain": "newschecker.in",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "Newsmeter (Fifth Estate Digital Private Limited)",
+   "slug": "newsmeter-fifth-estate-digital-private-limited",
+   "domain": "newsmeter.in",
+   "status": "Verified Signatory",
+   "approved": "2025-11-04",
+   "expired": false
+  },
+  {
+   "name": "NewsMobile",
+   "slug": "newsmobile",
+   "domain": "newsmobile.in",
+   "status": "Verified Signatory",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "NewsToF",
+   "slug": "newstof",
+   "domain": "newstof.com",
+   "status": "Expired Signatory",
+   "approved": "2023-05-18",
+   "expired": false
+  },
+  {
+   "name": "Newtral",
+   "slug": "newtral",
+   "domain": "newtral.es",
+   "status": "Verified Signatory",
+   "approved": "2024-09-25",
+   "expired": false
+  },
+  {
+   "name": "Nieuwscheckers",
+   "slug": "nieuwscheckers",
+   "domain": "nieuwscheckers.nl",
+   "status": "Expired Signatory",
+   "approved": "2017-11-22",
+   "expired": false
+  },
+  {
+   "name": "NUnl",
+   "slug": "nunl",
+   "domain": "nu.nl",
+   "status": "Expired Signatory",
+   "approved": "2019-03-05",
+   "expired": false
+  },
+  {
+   "name": "Observador - Fact Check",
+   "slug": "observador---fact-check",
+   "domain": "observador.pt",
+   "status": "In Renewal",
+   "approved": "2024-03-13",
+   "expired": false
+  },
+  {
+   "name": "Open.online",
+   "slug": "open.online",
+   "domain": "open.online",
+   "status": "Verified Signatory",
+   "approved": "2026-07-28",
+   "expired": false
+  },
+  {
+   "name": "Oštro, center for investigative journalism in the Adriatic region",
+   "slug": "ostro-center-for-investigative-journalism-in-the-adriatic-region",
+   "domain": "ostro.si",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "PA Media",
+   "slug": "pa-media",
+   "domain": "pa.media",
+   "status": "In Renewal",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Pagella Politica",
+   "slug": "pagella-politica",
+   "domain": "pagellapolitica.it",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Palestinian platform for Fact-checking and Media Literacy \"Kashif\"",
+   "slug": "palestinian-platform-for-fact-checking-and-media-literacy-\"kashif\"",
+   "domain": "kashif.ps",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Patikrinta 15min",
+   "slug": "patikrinta-15min",
+   "domain": "15min.lt",
+   "status": "Verified Signatory",
+   "approved": "2026-09-15",
+   "expired": false
+  },
+  {
+   "name": "PesaCheck",
+   "slug": "pesacheck",
+   "domain": "pesacheck.org",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "Piga Firimbi",
+   "slug": "piga-firimbi",
+   "domain": "pigafirimbi.africauncensored.net",
+   "status": "In Renewal",
+   "approved": "2024-12-10",
+   "expired": false
+  },
+  {
+   "name": "PolitiFact",
+   "slug": "politifact",
+   "domain": "politifact.com",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "Polígrafo",
+   "slug": "poligrafo",
+   "domain": "poligrafo.sapo.pt",
+   "status": "Verified Signatory",
+   "approved": "2024-12-05",
+   "expired": false
+  },
+  {
+   "name": "Pravda",
+   "slug": "pravda",
+   "domain": "pravda.org.pl",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Press Trust of India",
+   "slug": "press-trust-of-india",
+   "domain": "ptinews.com",
+   "status": "Verified Signatory",
+   "approved": "2026-07-17",
+   "expired": false
+  },
+  {
+   "name": "PressOne.PH",
+   "slug": "pressone.ph",
+   "domain": "pressone.ph",
+   "status": "In Renewal",
+   "approved": "2025-07-21",
+   "expired": false
+  },
+  {
+   "name": "Probe",
+   "slug": "probe",
+   "domain": "probe.ph",
+   "status": "Expired Signatory",
+   "approved": "2023-05-18",
+   "expired": false
+  },
+  {
+   "name": "Provereno.Media",
+   "slug": "provereno.media",
+   "domain": "provereno.media",
+   "status": "Verified Signatory",
+   "approved": "2026-08-12",
+   "expired": false
+  },
+  {
+   "name": "PT. Kompas Cyber Media",
+   "slug": "pt.-kompas-cyber-media",
+   "domain": "kompas.com",
+   "status": "Verified Signatory",
+   "approved": "2024-12-10",
+   "expired": false
+  },
+  {
+   "name": "PUBLICO",
+   "slug": "publico",
+   "domain": "publico.pt",
+   "status": "In Renewal",
+   "approved": "2025-05-06",
+   "expired": false
+  },
+  {
+   "name": "Rappler",
+   "slug": "rappler",
+   "domain": "rappler.com",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "Raskrikavanje",
+   "slug": "raskrikavanje",
+   "domain": "raskrikavanje.rs",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "Raskrinkavanje",
+   "slug": "raskrinkavanje",
+   "domain": "raskrinkavanje.ba",
+   "status": "Verified Signatory",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Raskrinkavanje.me",
+   "slug": "raskrinkavanjeme",
+   "domain": "raskrinkavanje.me",
+   "status": "Verified Signatory",
+   "approved": "2025-10-23",
+   "expired": false
+  },
+  {
+   "name": "Re:Baltica",
+   "slug": "re:baltica",
+   "domain": "rebaltica.lv",
+   "status": "Verified Signatory",
+   "approved": "2025-04-25",
+   "expired": false
+  },
+  {
+   "name": "Reuters",
+   "slug": "reuters",
+   "domain": "reutersagency.com",
+   "status": "Verified Signatory",
+   "approved": "2025-04-23",
+   "expired": false
+  },
+  {
+   "name": "RMIT ABC Fact Check",
+   "slug": "rmit-abc-fact-check",
+   "domain": "abc.net.au",
+   "status": "Expired Signatory",
+   "approved": "2022-01-31",
+   "expired": false
+  },
+  {
+   "name": "RMIT Lookout",
+   "slug": "rmit-lookout",
+   "domain": "rmit.edu.au",
+   "status": "Expired Signatory",
+   "approved": "2024-12-17",
+   "expired": true
+  },
+  {
+   "name": "Rumor Scanner",
+   "slug": "rumor-scanner",
+   "domain": "rumorscanner.com",
+   "status": "Expired Signatory",
+   "approved": "2021-07-28",
+   "expired": false
+  },
+  {
+   "name": "Sawab",
+   "slug": "sawab",
+   "domain": "sawablb.com",
+   "status": "Verified Signatory",
+   "approved": "2026-01-22",
+   "expired": false
+  },
+  {
+   "name": "Science Feedback",
+   "slug": "science-feedback",
+   "domain": "science.feedback.org",
+   "status": "Expired Signatory",
+   "approved": "2024-05-10",
+   "expired": false
+  },
+  {
+   "name": "Snopes.com",
+   "slug": "snopes.com",
+   "domain": "snopes.com",
+   "status": "Verified Signatory",
+   "approved": "2025-07-11",
+   "expired": false
+  },
+  {
+   "name": "Soch Videos",
+   "slug": "soch-videos",
+   "domain": "sochfactcheck.com",
+   "status": "Verified Signatory",
+   "approved": "2026-01-27",
+   "expired": false
+  },
+  {
+   "name": "South Asia Check",
+   "slug": "south-asia-check",
+   "domain": "southasiacheck.org",
+   "status": "Expired Signatory",
+   "approved": "2022-03-23",
+   "expired": false
+  },
+  {
+   "name": "StopFake.org",
+   "slug": "stopfakeorg",
+   "domain": "stopfake.org",
+   "status": "Verified Signatory",
+   "approved": "2025-07-11",
+   "expired": false
+  },
+  {
+   "name": "Stopfals.md",
+   "slug": "stopfals.md",
+   "domain": "stopfals.md",
+   "status": "Verified Signatory",
+   "approved": "2025-10-29",
+   "expired": false
+  },
+  {
+   "name": "Suara.com",
+   "slug": "suaracom",
+   "domain": "suara.com",
+   "status": "Expired Signatory",
+   "approved": "2024-09-10",
+   "expired": false
+  },
+  {
+   "name": "T Verifica — Noticias Telemundo",
+   "slug": "t-verifica-noticias-telemundo",
+   "domain": "telemundo.com",
+   "status": "Verified Signatory",
+   "approved": "2025-11-04",
+   "expired": false
+  },
+  {
+   "name": "Taiwan FactCheck Center",
+   "slug": "taiwan-factcheck-center",
+   "domain": "tfc-taiwan.org.tw",
+   "status": "Verified Signatory",
+   "approved": "2025-11-06",
+   "expired": false
+  },
+  {
+   "name": "Tech4Peace",
+   "slug": "tech4peace",
+   "domain": "t4p.co",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "Telugupost.com",
+   "slug": "telugupost.com",
+   "domain": "telugupost.com",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Tempo",
+   "slug": "tempo",
+   "domain": "tempo.co",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "Teyit",
+   "slug": "teyit",
+   "domain": "teyit.org",
+   "status": "Verified Signatory",
+   "approved": "2026-06-25",
+   "expired": false
+  },
+  {
+   "name": "The Canadian Press",
+   "slug": "the-canadian-press",
+   "domain": "thecanadianpressnews.ca",
+   "status": "Verified Signatory",
+   "approved": "2026-11-23",
+   "expired": false
+  },
+  {
+   "name": "The Conversation FactCheck",
+   "slug": "the-conversation-factcheck",
+   "domain": "theconversation.com",
+   "status": "Expired Signatory",
+   "approved": "2018-05-24",
+   "expired": false
+  },
+  {
+   "name": "The Dispatch Fact Check",
+   "slug": "the-dispatch-fact-check",
+   "domain": "thedispatch.com",
+   "status": "In Renewal",
+   "approved": "2025-07-29",
+   "expired": false
+  },
+  {
+   "name": "The Journal FactCheck",
+   "slug": "the-journal-factcheck",
+   "domain": "thejournal.ie",
+   "status": "Verified Signatory",
+   "approved": "2024-10-04",
+   "expired": false
+  },
+  {
+   "name": "The Logical Indian",
+   "slug": "the-logical-indian",
+   "domain": "thelogicalindian.com",
+   "status": "Expired Signatory",
+   "approved": "2022-09-09",
+   "expired": false
+  },
+  {
+   "name": "The Quint",
+   "slug": "the-quint",
+   "domain": "thequint.com",
+   "status": "Verified Signatory",
+   "approved": "2024-12-05",
+   "expired": false
+  },
+  {
+   "name": "The Stage Media -Liberia",
+   "slug": "the-stage-media-liberia",
+   "domain": "tsmliberia.com",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "The Taiwan Society for Targeting Misinformation",
+   "slug": "the-taiwan-society-for-targeting-misinformation",
+   "domain": "tstm.tw",
+   "status": "In Renewal",
+   "approved": "2025-08-07",
+   "expired": false
+  },
+  {
+   "name": "The Washington Post Fact Checker",
+   "slug": "the-washington-post-fact-checker",
+   "domain": "washingtonpost.com",
+   "status": "Expired Signatory",
+   "approved": "2024-08-23",
+   "expired": false
+  },
+  {
+   "name": "The Whistle",
+   "slug": "the-whistle",
+   "domain": "globes.co.il",
+   "status": "Verified Signatory",
+   "approved": "2025-01-23",
+   "expired": false
+  },
+  {
+   "name": "THIP Healthtech Pvt Ltd",
+   "slug": "thip-healthtech-pvt-ltd",
+   "domain": "thip.media",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "Tirto ID",
+   "slug": "tirto-id",
+   "domain": "tirto.id",
+   "status": "Verified Signatory",
+   "approved": "2026-08-12",
+   "expired": false
+  },
+  {
+   "name": "TjekDet.dk",
+   "slug": "tjekdet.dk",
+   "domain": "tjekdet.dk",
+   "status": "Verified Signatory",
+   "approved": "2026-08-26",
+   "expired": false
+  },
+  {
+   "name": "TOGOCHECK",
+   "slug": "togocheck",
+   "domain": "togocheck.com",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "TV Today Network Limited - The Lallantop",
+   "slug": "tv-today-network-limited---the-lallantop",
+   "domain": "thelallantop.com",
+   "status": "Verified Signatory",
+   "approved": "2026-09-01",
+   "expired": false
+  },
+  {
+   "name": "TWS Fact Check",
+   "slug": "tws-fact-check",
+   "domain": "weeklystandard.com",
+   "status": "Expired Signatory",
+   "approved": "2017-12-06",
+   "expired": false
+  },
+  {
+   "name": "UOL Confere",
+   "slug": "uol-confere",
+   "domain": "noticias.uol.com.br",
+   "status": "Verified Signatory",
+   "approved": "2026-11-30",
+   "expired": false
+  },
+  {
+   "name": "USA TODAY",
+   "slug": "usa-today",
+   "domain": "usatoday.com",
+   "status": "Expired Signatory",
+   "approved": "2024-06-18",
+   "expired": false
+  },
+  {
+   "name": "Verafiles Incorporated",
+   "slug": "verafiles-incorporated",
+   "domain": "verafiles.org",
+   "status": "Verified Signatory",
+   "approved": "2026-03-13",
+   "expired": false
+  },
+  {
+   "name": "Verificado",
+   "slug": "verificado",
+   "domain": "verificado.com.mx",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Verificador de La República",
+   "slug": "verificador-de-la-república",
+   "domain": "larepublica.pe",
+   "status": "Verified Signatory",
+   "approved": "2025-10-29",
+   "expired": false
+  },
+  {
+   "name": "Verificat",
+   "slug": "verificat",
+   "domain": "verificat.cat",
+   "status": "Verified Signatory",
+   "approved": "2026-05-18",
+   "expired": false
+  },
+  {
+   "name": "Verify",
+   "slug": "verify",
+   "domain": "verify-sy.com",
+   "status": "In Renewal",
+   "approved": "2024-12-05",
+   "expired": false
+  },
+  {
+   "name": "Viral Check",
+   "slug": "viral-check",
+   "domain": "viralcheck.pt",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Viralgranskaren",
+   "slug": "viralgranskaren",
+   "domain": "metro.se",
+   "status": "Expired Signatory",
+   "approved": "2018-05-24",
+   "expired": false
+  },
+  {
+   "name": "Vishvas News",
+   "slug": "vishvas-news",
+   "domain": "vishvasnews.com",
+   "status": "In Renewal",
+   "approved": "2024-08-23",
+   "expired": false
+  },
+  {
+   "name": "Vox Ukraine",
+   "slug": "vox-ukraine",
+   "domain": "voxukraine.org",
+   "status": "Verified Signatory",
+   "approved": "2026-09-10",
+   "expired": false
+  },
+  {
+   "name": "VRT NWS",
+   "slug": "vrt-nws",
+   "domain": "vrtnws.be",
+   "status": "In Renewal",
+   "approved": "2025-02-27",
+   "expired": false
+  },
+  {
+   "name": "Wisconsin Watch",
+   "slug": "wisconsin-watch",
+   "domain": "wisconsinwatch.org",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  },
+  {
+   "name": "Wojownicy Klawiatury",
+   "slug": "wojownicy-klawiatury",
+   "domain": "wojownicyklawiatury.pl",
+   "status": "Expired Signatory",
+   "approved": "2024-01-31",
+   "expired": false
+  },
+  {
+   "name": "Youturn",
+   "slug": "youturn",
+   "domain": "youturn.in",
+   "status": "Verified Signatory",
+   "approved": "2026-01-14",
+   "expired": false
+  }
+ ]
+}

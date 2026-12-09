@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "fnbf": {
+      "command": "python",
+      "args": [
+        "skills/fake-news-bullshit-firewall/scripts/fnbf.py",
+        "mcp"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Fake News Bullshit Firewall"
+abstract: "A skill for any AI agent (Claude Code, Codex, Cursor, Gemini CLI, Copilot, MCP): a fact-checking procedure that splits content into atomic claims, separates facts from opinions, researches primary sources, checks quotes, numbers, dates and media provenance, compares with IFCN-signatory fact-checkers, and gives a verdict per claim with a confidence level and links. AI-generation signals are evidence, never a verdict. Public data only."
+authors:
+  - "name": "OverJK"
+version: "0.3.0"
+date-released: "2026-12-09"
+# repository-code and url are added when (and if) the repository is published.
+license: Apache-2.0
+keywords:
+  - claude-code
+  - skill
+  - fact-checking
+  - misinformation
+  - verification
+  - agent-skills

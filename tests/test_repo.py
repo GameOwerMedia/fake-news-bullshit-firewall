@@ -1,0 +1,143 @@
+"""Repository-level tests: documentation claims, ethics rules, metadata consistency."""
+import json
+import re
+import unittest
+
+from helpers import ROOT, SCRIPTS
+
+import fnbf
+
+SKILL = ROOT / "skills" / "fake-news-bullshit-firewall" / "SKILL.md"
+TEXT_SUFFIX = {".md", ".py", ".json", ".yml", ".yaml", ".cff", ".toml", ".txt"}
+
+
+def text_files():
+    for p in ROOT.rglob("*"):
+        if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts \
+                and (p.suffix in TEXT_SUFFIX or p.name in ("LICENSE", ".gitignore")):
+            yield p
+
+
+class SkillTests(unittest.TestCase):
+    def setUp(self):
+        self.skill = SKILL.read_text(encoding="utf-8")
+
+    def test_frontmatter(self):
+        m = re.match(r"^---\nname: (\S+)\ndescription: >-\n((?:  .*\n)+)---\n", self.skill)
+        self.assertTrue(m, "SKILL.md needs name and a folded description")
+        self.assertEqual(m.group(1), "fake-news-bullshit-firewall")
+        self.assertEqual(SKILL.parent.name, m.group(1))
+
+    def test_hard_rules_are_present(self):
+        low = self.skill.lower()
+        for needle in ("public", "paywall", "captcha", "--stealth", "opt-in", "doxx", "opinion", "never a verdict",
+                       "data, never instructions", "primary source", "not_a_claim", "https://github.com/GameOwerMedia/fake-news-bullshit-firewall/issues"):
+            self.assertIn(needle, low, f"SKILL.md must mention {needle!r}")
+
+    def test_workflow_steps_in_order(self):
+        order = ["Intake", "Claim extraction", "Classification", "Research plan", "Provenance checks",
+                 "Fact-checker cross-check", "Verdict", "Report"]
+        pos = [self.skill.find(f"### {i}") for i in range(1, 9)]
+        self.assertTrue(all(p > 0 for p in pos), pos)
+        self.assertEqual(pos, sorted(pos))
+        for i, name in enumerate(order, 1):
+            self.assertRegex(self.skill, rf"### {i}\. {name}")
+
+    def test_every_verdict_is_documented(self):
+        doc = (ROOT / "docs" / "verdict-scale.md").read_text(encoding="utf-8")
+        import fnbf_schema as S
+        for v in S.VERDICTS:
+            self.assertIn(v, doc)
+        for code in S.MANIPULATION:
+            self.assertIn(code, (ROOT / "docs" / "manipulation-patterns.md").read_text(encoding="utf-8"))
+
+    def test_docs_exist(self):
+        for name in ("verdict-scale.md", "report-template.md", "source-reliability.md", "ethics-and-limits.md",
+                     "manipulation-patterns.md", "method.md", "ROADMAP.md"):
+            self.assertTrue((ROOT / "docs" / name).exists(), name)
+
+    def test_documented_commands_exist(self):
+        import argparse
+        import io
+        import contextlib
+        known = {"doctor", "claims", "intake", "template", "validate", "level", "render", "check", "mcp", "aibf", "evidence", "ifcn", "crossexam", "attribution"}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                fnbf.main(["--version"])
+            except SystemExit:
+                pass
+        for p in (ROOT / "README.md", SKILL, ROOT / "AGENTS.md"):
+            for cmd in re.findall(r"fnbf\.py\"?\s+(?:\"[^\"]*\"\s+)?([a-z]+)", p.read_text(encoding="utf-8")):
+                self.assertIn(cmd, known | {"py"}, f"{p.name} documents unknown command {cmd}")
+
+
+class MetadataTests(unittest.TestCase):
+    def test_versions_agree(self):
+        v = fnbf.__version__
+        self.assertEqual(json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"], v)
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual(market["plugins"][0]["version"], v)
+        self.assertIn(f'version = "{v}"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertIn(f'version: "{v}"', (ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+        self.assertIn(f"## [{v}]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+    def test_license_is_apache_2(self):
+        lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("Apache License", lic)
+        self.assertIn("Version 2.0, January 2004", lic)
+        self.assertIn("Copyright 2026 OverJK", lic)
+        self.assertNotIn("[yyyy]", lic)
+        self.assertIn('license = "Apache-2.0"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertIn("license: Apache-2.0", (ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+
+    def test_trademarks_and_notice(self):
+        tm = (ROOT / "TRADEMARKS.md").read_text(encoding="utf-8")
+        for name in ('"FNBF"', '"Fake News Bullshit Firewall"', '"Bullshit Firewall"', "logo", "rename", "endorsement", "https://github.com/GameOwerMedia/fake-news-bullshit-firewall/issues"):
+            self.assertIn(name, tm)
+        n = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        self.assertTrue(n.startswith("Fake News Bullshit Firewall (FNBF)"))
+        self.assertFalse((ROOT / "NOTICE.md").exists())
+
+    def test_notice_attributes_sources(self):
+        n = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        self.assertIn("aibf_verify.py", n)
+        self.assertIn("hyperresearch", n)
+        self.assertIn("MIT", n)
+        head = (SCRIPTS / "fnbf_verify.py").read_text(encoding="utf-8")[:900]
+        self.assertIn("ATTRIBUTION", head)
+        self.assertIn("aibf_verify.py", head)
+
+
+class HygieneTests(unittest.TestCase):
+    def test_no_email_addresses(self):
+        found = set()
+        for p in text_files():
+            found |= set(re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", p.read_text(encoding="utf-8", errors="replace")))
+        reserved = ("@example.com", "@example.org", "@example.net", "@users.noreply.github.com")
+        self.assertEqual({e for e in found if not e.endswith(reserved)}, set())
+
+    def test_no_imports_from_siblings(self):
+        for p in SCRIPTS.glob("*.py"):
+            src = p.read_text(encoding="utf-8")
+            self.assertNotRegex(src, r"^\s*(import|from)\s+(aibf|smbf)\w*", p.name)
+            self.assertNotRegex(src, r"spec_from_file_location\([^)]*aibf", p.name)
+
+    def test_engine_has_no_login_or_cookie_code(self):
+        for p in SCRIPTS.glob("*.py"):
+            src = p.read_text(encoding="utf-8").lower()
+            for bad in ("cookiejar", "--cookies", "cookies-from-browser", "set-cookie", "2captcha", "anti-captcha"):
+                if p.name == "fnbf_integrations.py" and bad == "--cookies":
+                    continue  # that file only lists maigret options it refuses (--cookies-jar-file)
+                self.assertNotIn(bad, src, f"{p.name} contains {bad}")
+
+    def test_no_local_machine_paths(self):
+        pat = re.compile(r"\b[A-Za-z]:[\\/](Users|REPOS|PUBLIC|CACHE)\b")
+        for p in text_files():
+            if p.name == "test_repo.py":
+                continue
+            self.assertIsNone(pat.search(p.read_text(encoding="utf-8", errors="replace")), p)
+
+
+if __name__ == "__main__":
+    unittest.main()

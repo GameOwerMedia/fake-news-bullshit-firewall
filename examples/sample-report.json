@@ -1,0 +1,281 @@
+{
+  "schema_version": "fnbf.report/1",
+  "subject": {
+    "title": "Acme Town: bridge, schools and a flood photo (fictional sample post)",
+    "url": "https://example.com/posts/acme-town-sample",
+    "type": "post",
+    "author": "@acme_watch (fictional)",
+    "published": "2026-03-04",
+    "language": "en",
+    "retrieved": "2026-03-05"
+  },
+  "scope_note": "Fictional demonstration data. Every person, organisation and URL is invented and uses reserved example domains.",
+  "claims": [
+    {
+      "id": "C1",
+      "text": "Mayor Jane Roe said the town will close every school in the district by 2027.",
+      "quote": "we will close every school in the district by 2027",
+      "location": "post, sentence 1",
+      "claim_type": "FACT",
+      "centrality": 3,
+      "verdict": "FALSE",
+      "confidence": "HIGH",
+      "rationale": "The council transcript contains the words, inside a sentence that denies them: the mayor was quoting a rumour in order to reject it.",
+      "evidence": [
+        {
+          "url": "https://example.com/council/transcript-2026-02-28",
+          "title": "Council meeting transcript, 28 Feb 2026",
+          "publisher": "Acme Town Council (fictional)",
+          "source_type": "PRIMARY",
+          "stance": "REFUTES",
+          "accessed": "2026-03-05",
+          "published": "2026-02-28",
+          "excerpt": "Rumours say we will close every school in the district by 2027. That is false. No school will close."
+        }
+      ],
+      "checks": {
+        "quote": {
+          "status": "FAIL",
+          "note": "words exist, meaning inverted"
+        },
+        "context": {
+          "status": "FAIL",
+          "note": "the denial was cut off"
+        },
+        "numbers": {
+          "status": "N/A",
+          "note": ""
+        },
+        "dates": {
+          "status": "PASS",
+          "note": "meeting date matches the post's claim of a recent speech"
+        },
+        "media": {
+          "status": "N/A",
+          "note": ""
+        }
+      },
+      "manipulation": [
+        "OUT_OF_CONTEXT_QUOTE"
+      ],
+      "fact_checkers": [],
+      "ai_signals": []
+    },
+    {
+      "id": "C2",
+      "text": "The town spent 4.2 million on the new bridge.",
+      "quote": "",
+      "location": "post, sentence 2",
+      "claim_type": "FACT",
+      "centrality": 1,
+      "verdict": "MOSTLY_TRUE",
+      "confidence": "HIGH",
+      "rationale": "The audited budget shows 4.18 million, which rounds to the stated 4.2 million.",
+      "evidence": [
+        {
+          "url": "https://example.org/budget/2026-audit.pdf",
+          "title": "Audited budget 2026",
+          "publisher": "Acme Town Finance Office (fictional)",
+          "source_type": "PRIMARY",
+          "stance": "SUPPORTS",
+          "accessed": "2026-03-05",
+          "published": "2026-01-15",
+          "excerpt": "Bridge construction: 4,180,000"
+        }
+      ],
+      "checks": {
+        "numbers": {
+          "status": "PASS",
+          "note": "4.18 million rounds to 4.2"
+        },
+        "quote": {
+          "status": "N/A",
+          "note": ""
+        },
+        "dates": {
+          "status": "N/A",
+          "note": ""
+        },
+        "context": {
+          "status": "PASS",
+          "note": ""
+        },
+        "media": {
+          "status": "N/A",
+          "note": ""
+        }
+      },
+      "manipulation": [],
+      "fact_checkers": [],
+      "ai_signals": []
+    },
+    {
+      "id": "C3",
+      "text": "The bridge spending is up 300% from last year.",
+      "quote": "",
+      "location": "post, sentence 2",
+      "claim_type": "FACT",
+      "centrality": 2,
+      "verdict": "MISLEADING",
+      "confidence": "MEDIUM",
+      "rationale": "Last year's line was a design-study budget of about 1.0 million before construction began; comparing it with the construction year says little about cost growth.",
+      "evidence": [
+        {
+          "url": "https://example.org/budget/2026-audit.pdf",
+          "title": "Audited budget 2026",
+          "publisher": "Acme Town Finance Office (fictional)",
+          "source_type": "PRIMARY",
+          "stance": "CONTEXT",
+          "accessed": "2026-03-05",
+          "published": "2026-01-15"
+        },
+        {
+          "url": "https://example.net/news/bridge-budget-explained",
+          "title": "Bridge budget explained",
+          "publisher": "Example Daily (fictional)",
+          "source_type": "SECONDARY",
+          "stance": "CONTEXT",
+          "accessed": "2026-03-05",
+          "published": "2026-03-01"
+        }
+      ],
+      "checks": {
+        "numbers": {
+          "status": "PARTIAL",
+          "note": "the arithmetic is right, the baseline is not comparable"
+        },
+        "context": {
+          "status": "FAIL",
+          "note": "different budget purposes"
+        },
+        "quote": {
+          "status": "N/A",
+          "note": ""
+        },
+        "dates": {
+          "status": "PASS",
+          "note": ""
+        },
+        "media": {
+          "status": "N/A",
+          "note": ""
+        }
+      },
+      "manipulation": [
+        "MISLEADING_STATISTIC"
+      ],
+      "fact_checkers": [],
+      "ai_signals": []
+    },
+    {
+      "id": "C4",
+      "text": "The attached photo shows the flooded main street yesterday.",
+      "quote": "",
+      "location": "post image 1",
+      "claim_type": "FACT",
+      "centrality": 2,
+      "verdict": "FALSE",
+      "confidence": "HIGH",
+      "rationale": "The same image appears in an archived article from 2019. The post gives it a new date and event.",
+      "evidence": [
+        {
+          "url": "https://example.net/archive/2019/flood-main-street",
+          "title": "Flood on Main Street (2019 archive)",
+          "publisher": "Example Daily (fictional)",
+          "source_type": "SECONDARY",
+          "stance": "REFUTES",
+          "accessed": "2026-03-05",
+          "published": "2019-06-12"
+        },
+        {
+          "url": "https://example.org/photo-desk/main-street-flood-2019",
+          "title": "Photo desk record, caption and date",
+          "publisher": "Example Photo Archive (fictional)",
+          "source_type": "SECONDARY",
+          "stance": "REFUTES",
+          "accessed": "2026-03-05",
+          "published": "2019-06-13"
+        }
+      ],
+      "checks": {
+        "media": {
+          "status": "FAIL",
+          "note": "earliest known appearance 2019-06-12"
+        },
+        "dates": {
+          "status": "FAIL",
+          "note": ""
+        },
+        "quote": {
+          "status": "N/A",
+          "note": ""
+        },
+        "numbers": {
+          "status": "N/A",
+          "note": ""
+        },
+        "context": {
+          "status": "FAIL",
+          "note": "different event"
+        }
+      },
+      "manipulation": [
+        "RECYCLED_MEDIA"
+      ],
+      "fact_checkers": [
+        {
+          "org": "Example Fact Desk (fictional)",
+          "url": "https://example.org/factcheck/main-street-photo",
+          "rating": "False",
+          "ifcn_signatory": "unknown",
+          "date": "2026-03-05"
+        }
+      ],
+      "ai_signals": [
+        {
+          "signal": "no generative-model artefacts found",
+          "tool": "example-detector (fictional)",
+          "score": 0.12,
+          "note": "inconclusive; the photo is old, not synthetic, so this does not bear on the verdict"
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "text": "This mayor is the worst Acme Town has ever had.",
+      "quote": "",
+      "location": "post, sentence 4",
+      "claim_type": "OPINION",
+      "centrality": 1,
+      "verdict": "NOT_A_CLAIM",
+      "confidence": "HIGH",
+      "rationale": "An evaluative judgement, not a checkable fact.",
+      "evidence": [],
+      "checks": {},
+      "manipulation": [],
+      "fact_checkers": [],
+      "ai_signals": []
+    },
+    {
+      "id": "C6",
+      "text": "The bridge will collapse within five years.",
+      "quote": "",
+      "location": "post, sentence 5",
+      "claim_type": "PREDICTION",
+      "centrality": 1,
+      "verdict": "NOT_A_CLAIM",
+      "confidence": "HIGH",
+      "rationale": "A forecast. Its factual premise (the bridge's structural condition) would be a separate FACT claim; no inspection report was offered.",
+      "evidence": [],
+      "checks": {},
+      "manipulation": [],
+      "fact_checkers": [],
+      "ai_signals": []
+    }
+  ],
+  "limitations": [
+    "Sample data: nothing here was checked against real sources.",
+    "The IFCN status of the fictional fact-checker is marked unknown on purpose; real entries must be checked against the IFCN signatories list."
+  ],
+  "needs_human": false
+}

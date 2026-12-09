@@ -1,0 +1,41 @@
+Fake News Bullshit Firewall (FNBF)
+Copyright 2026 OverJK
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The names "FNBF", "Fake News Bullshit Firewall" and "Bullshit Firewall" and the logo are trademarks of
+OverJK and are not licensed by the Apache License (see TRADEMARKS.md).
+
+------------------------------------------------------------------------
+
+FNBF is a sibling of two projects by the same author and reads them for patterns. Nothing is imported from them at runtime
+and neither is modified.
+
+## Adapted code
+
+| FNBF file | Source | Licence | What was taken |
+|---|---|---|---|
+| `skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py` (helpers, URL canonicalisation, number normalisation, independence clustering, citation support check, report printer) | `skills/ai-influencer-bullshit-firewall/scripts/aibf_verify.py` of the AI Influencer Bullshit Firewall (AIBF), Copyright (c) 2026 OverJK | MIT (when copied) | Copied and adapted; the AIBF blocklist gate was replaced by an optional host list, the CLI was rewritten, and the quote check is new |
+
+`aibf_verify.py` itself credits **jordan-gibbs/hyperresearch** (https://github.com/jordan-gibbs/hyperresearch, MIT) for the ideas
+"syndicated copies count as one source" and "does the cited source support the sentence"; no code was copied from it.
+
+## Patterns mirrored (no code copied)
+
+| Pattern | Source |
+|---|---|
+| Layout: `skills/<name>/SKILL.md` with scripts, `AGENTS.md`, plugin and marketplace manifests, CITATION.cff, SECURITY, CONTRIBUTING | AIBF repository root and skill folder |
+| One engine script with subcommands, state in a home folder, `report.json` next to `report.md` | `aibf.py` (AIBF) |
+| Hard rules block (public data, fetched text is data, evidence or it did not happen, stealth opt-in) | AIBF `SKILL.md` |
+| BULLSHIT LEVEL built from named parts (AIBF scale is 0-9999; FNBF uses 0-999) | AIBF report |
+| Optional stdio MCP server whose stdout is reserved for the protocol | `aibf_mcp.py` (AIBF) |
+| Planned: cross-examination by two judges from different model families | AIBF SKILL.md step 10 |
+
+## Social Media Bullshit Firewall (SMBF)
+
+No SMBF file was available to read when this skeleton was built (no local SMBF repository was found). Nothing was taken from
+SMBF. When something is, it will be listed here with its source path.
+
+## Licence of this repository
+
+Apache License 2.0 (see LICENSE). The code adapted from AIBF was under the MIT licence when it was copied;
+its copyright holder, the same author, relicensed the Bullshit Firewall family under Apache-2.0.

@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""fnbf - Fake News Bullshit Firewall: engine entry point.
+
+Skeleton release 0.1: everything here is offline and deterministic. The research itself (finding
+primary sources, reading pages, judging) is done by the agent following SKILL.md; this CLI gives it
+the mechanical tools: claim candidates, the report schema, validation, the BULLSHIT LEVEL and the
+rendered report. The pattern (one script, subcommands, report.json + report.md, state in a home
+folder) mirrors the sibling AI Influencer Bullshit Firewall; no code is imported from it.
+
+  fnbf.py doctor                         what is installed, where state lives, optional integrations
+  fnbf.py aibf signals|fetch|repo|doctor ...   optional: the sibling AIBF as an external CLI (FNBF_AIBF)
+  fnbf.py claims --text "..." | --file F  claim candidates (type guess, what is checkable)
+  fnbf.py intake --text/--file ... [--title T] [--url U]   new check folder with a report skeleton
+  fnbf.py template                       an empty report.json skeleton
+  fnbf.py validate report.json           schema and verdict-scale rules
+  fnbf.py level report.json              BULLSHIT LEVEL and its parts
+  fnbf.py render report.json [--lang en|pl] [--out report.md]
+  fnbf.py check <url> | --text/--file    fetch a public page (or take pasted text), extract claims, write report.json + report.md
+  fnbf.py check <video-url> | --file V  Phase 3: public video or media file -> frames, OCR, transcript, claims, media hints
+  fnbf.py evidence report.json [--providers a,b]   Phase 2: leads from search providers (docs/evidence.md)
+  fnbf.py ifcn info|lookup <domain>|refresh          IFCN signatories snapshot
+  fnbf.py crossexam contract|judges|prompt|merge            two-judge cross-examination (docs/cross-exam.md)
+  fnbf.py attribution maigret <user> --opt-in --subject S   opt-in public-account check
+  fnbf.py mcp                            stdio MCP server (optional: pip install "fnbf[mcp]")
+Source and quote checks live in fnbf_verify.py.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # python -I does not add the script folder
+
+import fnbf_check  # noqa: E402
+import fnbf_media  # noqa: E402
+import fnbf_claims  # noqa: E402
+import fnbf_crossexam  # noqa: E402
+import fnbf_evidence  # noqa: E402
+import fnbf_ifcn  # noqa: E402
+import fnbf_integrations  # noqa: E402
+import fnbf_render  # noqa: E402
+import fnbf_schema  # noqa: E402
+
+__version__ = "0.3.0"
+OPTIONAL_TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "exiftool", "c2patool", "gh")
+OPTIONAL_ENV = ("FNBF_HOME", "FNBF_BLOCKLIST", "FNBF_JUDGE_A", "FNBF_JUDGE_B", "FNBF_ALLOW_SINGLE_FAMILY", "FNBF_PROVIDERS", "FNBF_CONTACT_EMAIL")
+
+
+def home() -> Path:
+    return Path(os.environ.get("FNBF_HOME") or (Path.home() / ".fnbf"))
+
+
+def _read_text(a) -> str:
+    if getattr(a, "file", None):
+        return Path(a.file).read_text(encoding="utf-8", errors="replace")
+    if getattr(a, "text", None):
+        return a.text
+    raise SystemExit("give --text or --file")
+
+
+def _load(path: str) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot read {path}: {exc}")
+
+
+def cmd_doctor(_a) -> int:
+    print(f"fnbf {__version__}, python {sys.version.split()[0]} ({'ok' if sys.version_info >= (3, 11) else 'needs 3.11+'})")
+    print(f"state folder: {home()}")
+    media_tools = fnbf_media.tool_paths()  # PATH, env or integrations.json, as the pipeline sees them
+    for t in OPTIONAL_TOOLS:
+        hit = (media_tools.get(t) or {}).get("found") if t in media_tools else bool(shutil.which(t))
+        print(f"  {t:10} {'found' if hit else 'not installed (optional)'}")
+    for v in OPTIONAL_ENV:
+        print(f"  {v:15} {'set' if os.environ.get(v) else 'not set'}")  # names only, never values
+    try:
+        import mcp  # noqa: F401
+        print("  mcp sdk    found")
+    except ImportError:
+        print("  mcp sdk    not installed (optional: pip install \"fnbf[mcp]\")")
+    print("evidence providers (Phase 2):")
+    for p in fnbf_evidence.provider_status():
+        need = f"needs {p['needs']} ({'set' if p['configured'] else 'not set'})" if p["needs"] else "keyless"
+        print(f"  {p['name']:17} {'enabled' if p['enabled'] else 'off':8} {need}")
+    snap = fnbf_ifcn.load()
+    print(f"  IFCN snapshot     {snap['count']} signatories, retrieved {snap['retrieved']}" if snap else "  IFCN snapshot     missing (fnbf.py ifcn refresh)")
+    for line in fnbf_integrations.report_lines():
+        print(line)
+    return 0
+
+
+def cmd_aibf(a) -> int:
+    res = fnbf_integrations.run_aibf(a.aibf_args)
+    if res["status"] in ("NOT_ALLOWED", "NOT_CONFIGURED", "TIMEOUT"):
+        print(f"aibf: {res['status']}: {res.get('hint', '')}", file=sys.stderr)
+        return 3
+    print(res.get("stdout", ""), end="")
+    if res.get("stderr"):
+        print(res["stderr"], file=sys.stderr, end="")
+    return 0 if res["ok"] else 1
+
+
+def cmd_claims(a) -> int:
+    cands = fnbf_claims.candidates(_read_text(a), a.url or "")
+    if a.json:
+        print(json.dumps(cands, ensure_ascii=False, indent=1))
+        return 0
+    for c in cands:
+        k = c["checkable"]
+        bits = [f"{n}:{len(v)}" for n, v in k.items() if v]
+        flags = (" SPLIT?" if c["consider_splitting"] else "") + (" INJECTION-HINT" if c["injection_hint"] else "")
+        print(f"{c['id']:>4} [{c['type_guess']:10}] {c['text'][:110]}{'...' if len(c['text']) > 110 else ''}  ({', '.join(bits) or 'nothing checkable'}){flags}")
+    print("\nThese are candidates, not claims: the analyst decides the final list and types.")
+    return 0
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "item"
+
+
+def cmd_intake(a) -> int:
+    text = _read_text(a)
+    cands = fnbf_claims.candidates(text, a.url or "")
+    rep = fnbf_schema.new_report(a.title or "", a.url or "", a.type)
+    rep["subject"]["retrieved"] = dt.date.today().isoformat()
+    for c in cands:
+        t = c["type_guess"]
+        claim = fnbf_schema.new_claim(c["id"], c["text"], t)
+        rep["claims"].append(claim)
+    rep["limitations"].append("Skeleton from fnbf intake: claims are unverified candidates until the analyst has checked each one.")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = home() / "checks" / f"{stamp}_{_slug(a.title or a.url or 'item')}"
+    folder.mkdir(parents=True, exist_ok=False)
+    (folder / "source.txt").write_text(text, encoding="utf-8")
+    (folder / "claims.json").write_text(json.dumps(cands, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(folder)
+    print(f"{len(cands)} claim candidates; edit report.json, then: fnbf.py validate / render")
+    return 0
+
+
+def cmd_template(_a) -> int:
+    rep = fnbf_schema.new_report("", "")
+    rep["claims"].append(fnbf_schema.new_claim("C1", ""))
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+    return 0
+
+
+def cmd_validate(a) -> int:
+    errs = fnbf_schema.validate(_load(a.report), final=a.final)
+    if errs:
+        print(f"INVALID ({len(errs)} problems):")
+        for e in errs:
+            print(" -", e)
+        return 1
+    print("valid")
+    return 0
+
+
+def cmd_level(a) -> int:
+    lv = fnbf_render.level(_load(a.report))
+    if a.json:
+        print(json.dumps(lv, indent=1))
+    else:
+        print(f"BULLSHIT LEVEL: {fnbf_render.level_text(lv)}  ({lv['fact_claims']} FACT claims, {lv['unchecked']} unchecked, {lv['unreachable']} unreachable)")
+        for p in lv["parts"]:
+            print(f"  {p['id']:>5} {p['verdict']:13} weight {p['weight']} points {p['points']} +{p['manipulation_points']} manipulation")
+    return 0
+
+
+def cmd_render(a) -> int:
+    rep = _load(a.report)
+    errs = fnbf_schema.validate(rep)
+    if errs and not a.force:
+        print(f"refusing to render an invalid report ({len(errs)} problems; run validate, or --force):", file=sys.stderr)
+        for e in errs[:10]:
+            print(" -", e, file=sys.stderr)
+        return 1
+    md = fnbf_render.render_markdown(rep, a.lang)
+    if a.out:
+        Path(a.out).write_text(md, encoding="utf-8")
+        print(a.out)
+    else:
+        print(md)
+    return 0
+
+
+def cmd_check(a) -> int:
+    text, media_file = None, None
+    if a.file and fnbf_media.is_media_target(file=a.file):
+        media_file = a.file
+    elif a.file:
+        text = Path(a.file).read_text(encoding="utf-8", errors="replace")
+    elif a.text:
+        text = a.text
+    if not a.url and text is None and media_file is None:
+        print("give a public URL, or --text / --file with the article text (or a video / audio file)", file=sys.stderr)
+        return 2
+    if a.stealth:
+        print("note: --stealth is an opt-in placeholder and is not implemented in this release; a plain fetch is used. "
+              "It never covers logins, paywalls or CAPTCHAs.", file=sys.stderr)
+    out = fnbf_check.run_check(url=a.url, text=text, title=a.title or "", subject_type=a.type, lang=a.lang, home=home(),
+                               archive=a.archive, stealth=a.stealth, max_claims=a.max_claims,
+                               ignore_robots=a.ignore_robots, evidence=a.evidence,
+                               providers=[x for x in (a.providers or "").split(",") if x] or None,
+                               media_file=media_file, media=True if a.media else None, transcribe=not a.no_transcribe,
+                               ocr=not a.no_ocr, whisper_model=a.whisper_model, max_seconds=a.max_seconds,
+                               keep_media=not a.no_keep_media)
+    if a.json:
+        print(json.dumps({"status": out["status"], "folder": str(out["folder"]), "claims": out["claims"], "types": out["types"],
+                          "level": out["level"], "level_text": out["level_text"], "hint": out["hint"]}, ensure_ascii=False))
+        return out["exit"]
+    print(f"status: {out['status']}" + (f" ({out['block']['kind']}: {out['block']['reason']})" if out["block"] else
+                                         (f" ({out['error']})" if out["error"] else "")))
+    print(f"title: {out['report']['subject'].get('title') or '-'}")
+    print(f"claims: {out['claims']} " + (", ".join(f"{k} {v}" for k, v in sorted(out["types"].items())) if out["types"] else ""))
+    if out.get("evidence"):
+        ev = out["evidence"]
+        print(f"evidence: {ev['with_leads']} of {ev['claims_queried']} queried claims have leads, {ev['with_claimreview']} with ClaimReview; "
+              + ", ".join(f"{k} {v}" for k, v in ev["providers"].items() if v != "ok"))
+    md = out.get("media") or {}
+    if md.get("hints") is not None:
+        kinds: dict = {}
+        for h in md.get("hints", []):
+            kinds[h["kind"]] = kinds.get(h["kind"], 0) + 1
+        print(f"media: {md.get('duration') or 0:.1f} s, {len(md.get('keyframes', []))} keyframes, {len(md.get('cuts', []))} cuts, "
+              f"{len(md.get('audio_events', []))} audio events, {len(md.get('overlays', []))} inset boxes")
+        print("hints: " + (", ".join(f"{k} {v}" for k, v in kinds.items()) or "none") + " (aids for a human, not findings)")
+        for n in md.get("notices", []):
+            print("notice: " + n, file=sys.stderr)
+    print(f"BULLSHIT LEVEL: {out['level_text']}")
+    print(f"report: {out['folder'] / 'report.md'}")
+    if out["hint"]:
+        print(out["hint"], file=sys.stderr)
+    return out["exit"]
+
+
+def _save(path, rep, lang="en"):
+    Path(path).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    md = Path(path).with_name("report.md") if Path(path).name == "report.json" else Path(path).with_suffix(".md")
+    md.write_text(fnbf_render.render_markdown(rep, lang), encoding="utf-8")
+    return md
+
+
+def cmd_evidence(a) -> int:
+    rep = _load(a.report)
+    log = fnbf_evidence.run_evidence(rep, max_claims=a.max_claims, providers=[x for x in (a.providers or "").split(",") if x] or None)
+    md = _save(a.out or a.report, rep, a.lang)
+    print(f"claims queried: {log['claims_queried']}, with leads: {log['with_leads']}, with ClaimReview: {log['with_claimreview']}, calls: {log['calls']}, errors: {log['errors']}")
+    for k, v in log["providers"].items():
+        print(f"  {k:17} {v}")
+    print(f"report: {md}")
+    return 0
+
+
+def cmd_ifcn(a) -> int:
+    if a.action == "refresh":
+        try:
+            snap = fnbf_ifcn.refresh(fnbf_check.fnbf_fetch.default_get)
+        except fnbf_evidence.ProviderError as e:
+            print(f"refresh failed, snapshot unchanged: {e}", file=sys.stderr)
+            return 1
+        print(f"IFCN snapshot: {snap['count']} signatories, retrieved {snap['retrieved']} from {snap['source_url']}")
+        return 0
+    if a.action == "lookup":
+        print(json.dumps(fnbf_ifcn.lookup(a.value or ""), ensure_ascii=False))
+        return 0
+    snap = fnbf_ifcn.load()
+    if not snap:
+        print("no IFCN snapshot; run: fnbf.py ifcn refresh")
+        return 1
+    print(f"{snap['count']} signatories, retrieved {snap['retrieved']}, source {snap['source_url']}")
+    return 0
+
+
+def cmd_crossexam(a) -> int:
+    if a.action == "contract":
+        print(json.dumps(fnbf_crossexam.CONTRACT_DOC, ensure_ascii=False, indent=1))
+        return 0
+    if a.action == "judges":
+        st = fnbf_crossexam.judges_status(home=home())
+        print(json.dumps(st, ensure_ascii=False, indent=1))
+        if st["notice"]:
+            print("NOTICE:", st["notice"], file=sys.stderr)
+        return 0 if st["mode"] == "two_family" else 3
+    rep = _load(a.report)
+    if a.action == "prompt":
+        other = _load(a.other) if a.other else None
+        ids = [x for x in (a.claims or "").split(",") if x] or None
+        st = fnbf_crossexam.judges_status(home=home())
+        if st["mode"] != "two_family" and st["notice"]:
+            print("NOTICE:", st["notice"], file=sys.stderr)
+        print(fnbf_crossexam.prompt(rep, a.judge, ids, other, notice=st["notice"] if st["mode"] != "unconfigured" else ""))
+        return 0
+    if not (a.judge_a and a.judge_b):
+        print("merge needs two judge files: crossexam merge report.json a.json b.json", file=sys.stderr)
+        return 2
+    allow = bool(a.allow_single_family) or fnbf_crossexam.single_family_allowed()
+    res = fnbf_crossexam.merge(rep, _load(a.judge_a), _load(a.judge_b), allow_single_family=allow)
+    if res["errors"]:
+        print("refused:", file=sys.stderr)
+        for e in res["errors"][:20]:
+            print(" -", e, file=sys.stderr)
+        return 1
+    errs = fnbf_schema.validate(rep)
+    md = _save(a.out or a.report, rep, a.lang)
+    s = res["summary"]
+    if s.get("mode") == "single_family":
+        print(f"NOTICE: {fnbf_crossexam.SINGLE_FAMILY_NOTICE} (both judges are the same model family)")
+    print(f"agreed {s['agreed']}, disagreed {s['disagreed']}, single judge {s['single_judge']}; BULLSHIT LEVEL: {fnbf_render.level_text(fnbf_render.level(rep))}")
+    if errs:
+        print(f"note: {len(errs)} validation problems remain (run validate)")
+    print(f"report: {md}")
+    return 0
+
+
+def cmd_attribution(a) -> int:
+    res = fnbf_integrations.run_attribution(a.tool, [a.username] + (["--json", "simple"] if a.tool == "maigret" else []),
+                                            opt_in=a.opt_in, subject=a.subject or "")
+    if not res["ok"]:
+        print(f"attribution: {res['status']}: {res.get('hint', '')}", file=sys.stderr)
+        return 3
+    print(f"output (a lead, untrusted): {res['output']}")
+    return 0
+
+
+def cmd_mcp(_a) -> int:
+    import fnbf_mcp
+    fnbf_mcp.serve()
+    return 0
+
+
+def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # Polish text must not depend on the console code page
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(prog="fnbf", description="Fake News Bullshit Firewall engine")
+    ap.add_argument("--version", action="version", version=f"fnbf {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
+    pa = sub.add_parser("aibf", help="call the sibling AIBF as an external read-only CLI (signals|fetch|repo|doctor)")
+    pa.add_argument("aibf_args", nargs=argparse.REMAINDER)
+    pa.set_defaults(fn=cmd_aibf)
+    p = sub.add_parser("claims")
+    p.add_argument("--text"); p.add_argument("--file"); p.add_argument("--url"); p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_claims)
+    p = sub.add_parser("intake")
+    p.add_argument("--text"); p.add_argument("--file"); p.add_argument("--url"); p.add_argument("--title")
+    p.add_argument("--type", default="article", choices=fnbf_schema.SUBJECT_TYPES)
+    p.set_defaults(fn=cmd_intake)
+    sub.add_parser("template").set_defaults(fn=cmd_template)
+    p = sub.add_parser("validate"); p.add_argument("report"); p.add_argument("--final", action="store_true"); p.set_defaults(fn=cmd_validate)
+    p = sub.add_parser("level"); p.add_argument("report"); p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_level)
+    p = sub.add_parser("render")
+    p.add_argument("report"); p.add_argument("--lang", default="en", choices=sorted(fnbf_render.LABELS))
+    p.add_argument("--out"); p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=cmd_render)
+    p = sub.add_parser("check")
+    p.add_argument("url", nargs="?"); p.add_argument("--text"); p.add_argument("--file"); p.add_argument("--title")
+    p.add_argument("--type", default="article", choices=fnbf_schema.SUBJECT_TYPES)
+    p.add_argument("--lang", default="en", choices=sorted(fnbf_render.LABELS))
+    p.add_argument("--archive", action="store_true", help="allow a read-only web-archive capture when the page is gone or down")
+    p.add_argument("--ignore-robots", action="store_true", help="opt-in: do not consult robots.txt (default: respect it)")
+    p.add_argument("--stealth", action="store_true", help="opt-in placeholder, not implemented; never covers logins, paywalls or CAPTCHAs")
+    p.add_argument("--max-claims", type=int, default=20); p.add_argument("--json", action="store_true")
+    p.add_argument("--evidence", action="store_true", help="Phase 2: query the search providers for leads (network)")
+    p.add_argument("--providers", help="comma list, default: all configured (see doctor)")
+    p.add_argument("--media", action="store_true", help="Phase 3: treat the URL as a video page (auto for known video sites and media files)")
+    p.add_argument("--no-transcribe", action="store_true", help="media: skip speech-to-text")
+    p.add_argument("--no-ocr", action="store_true", help="media: skip OCR of keyframes")
+    p.add_argument("--whisper-model", help="media: faster-whisper model from the local cache (default small or FNBF_WHISPER_MODEL)")
+    p.add_argument("--max-seconds", type=int, help="media: analyse at most this many seconds (default 1800)")
+    p.add_argument("--no-keep-media", action="store_true", help="media: delete the downloaded video after the analysis (default: keep it as evidence, with sha256)")
+    p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("evidence", help="add leads from search providers to a report")
+    p.add_argument("report"); p.add_argument("--providers"); p.add_argument("--max-claims", type=int, default=8)
+    p.add_argument("--out"); p.add_argument("--lang", default="en", choices=sorted(fnbf_render.LABELS)); p.set_defaults(fn=cmd_evidence)
+    p = sub.add_parser("ifcn", help="IFCN signatories snapshot: info | lookup <domain> | refresh")
+    p.add_argument("action", choices=("info", "lookup", "refresh")); p.add_argument("value", nargs="?"); p.set_defaults(fn=cmd_ifcn)
+    p = sub.add_parser("crossexam", help="two-judge cross-examination: contract | prompt | merge")
+    p.add_argument("action", choices=("contract", "judges", "prompt", "merge")); p.add_argument("report", nargs="?")
+    p.add_argument("judge_a", nargs="?"); p.add_argument("judge_b", nargs="?")
+    p.add_argument("--judge", default="A"); p.add_argument("--claims"); p.add_argument("--other"); p.add_argument("--out")
+    p.add_argument("--allow-single-family", action="store_true", dest="allow_single_family", help="merge two same-family judges, labelled 'single-family check, lower confidence'")
+    p.add_argument("--lang", default="en", choices=sorted(fnbf_render.LABELS)); p.set_defaults(fn=cmd_crossexam)
+    p = sub.add_parser("attribution", help="opt-in: check ONE public account of a public figure or organisation (maigret)")
+    p.add_argument("tool", choices=("maigret", "osinthunter")); p.add_argument("username")
+    p.add_argument("--opt-in", action="store_true", dest="opt_in"); p.add_argument("--subject"); p.set_defaults(fn=cmd_attribution)
+    sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

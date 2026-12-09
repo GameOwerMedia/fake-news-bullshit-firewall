@@ -1,0 +1,31 @@
+{
+  "name": "fake-news-bullshit-firewall",
+  "owner": {
+    "name": "OverJK",
+    "url": "https://github.com/GameOwerMedia"
+  },
+  "metadata": {
+    "description": "Fake News Bullshit Firewall, a fact-checking skill for any AI agent: atomic claims, primary sources, provenance checks and cited verdicts.",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "fnbf",
+      "source": "./",
+      "description": "Fact-checking skill for any AI agent: splits content into atomic claims, researches primary sources, checks quotes, numbers, dates and media, and gives a verdict per claim with confidence and links.",
+      "version": "0.3.0",
+      "author": {
+        "name": "OverJK"
+      },
+      "license": "Apache-2.0",
+      "keywords": [
+        "claude-code",
+        "skill",
+        "fact-checking",
+        "agent-skills",
+        "mcp"
+      ],
+      "category": "research"
+    }
+  ]
+}

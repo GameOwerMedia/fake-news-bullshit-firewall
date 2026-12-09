@@ -1,0 +1,17 @@
+.env
+.env.*
+*.local.md
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.cache/
+.pytest_cache/
+.venv/
+local.json
+.fnbf/
+.DS_Store
+Thumbs.db
+build/
+dist/
+*.egg-info/
