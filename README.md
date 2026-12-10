@@ -120,7 +120,7 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py selftest
 
 As a skill: run the one-liner in "Install in one click", or copy `skills/fake-news-bullshit-firewall` into your agent's skills folder,
 and ask "fact-check this" with a link or pasted text. For agents that read `AGENTS.md`, see AGENTS.md. A stdio MCP server (`fnbf mcp`)
-exposes the offline tools, the cross-check and, read-only, the research steps, the gate and the readers (not the account check); it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
+exposes the offline tools, the cross-check and the research steps, the gate and the readers (not the account check); no tool takes a file or folder path or a program name (what each tool takes: docs/research.md, section MCP); it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
 
 ## Deep research, answer gate, account check, readers
 
@@ -171,6 +171,7 @@ code, none of the 16 added rows was removed or marked.
 What it cannot catch: a wrong source that looks primary, cherry-picking, a true passage used for a wrong conclusion that keeps every number,
 name and date (a swapped verb, an invented cause, swapped roles: four such rows pass), words beyond twenty, relative dates, languages other than
 English and Polish, and injection wording it has no pattern for. Only judges (G8, G9) can see the paraphrase errors, and judges disagree with people.
+It also gives false alarms: a correct sentence is marked `UNSUPPORTED` when the cited span does not contain the name the sentence uses (the sentence says "The Eiffel Tower is 330 metres tall", the span says "The tower is 330 metres tall"; G5 reports that the name `Eiffel` is not in the span). Quote a span that carries the full name, or word the sentence like the span.
 
 How it reads some inputs (details in docs/research.md): a slash date such as `05/06/2024` is read **month first in English** (6 May; day first in Polish and
 with dots) and in one reading only; an `[opinion]` or `[summary]` tag is ignored when the sentence has a number or a date (a name alone does not

@@ -145,6 +145,9 @@ confidence"). Without verdicts the header says **entailment not checked**. When 
   inside data blocks and the agent is told to treat it as data.
 - `add-text` text proves only that the passage is in what the agent stored, not that it came from the URL (`origin: agent-supplied`).
 - A loose paraphrase that carries every anchor: the thresholds were set on a small fixture set, not on real reports.
+- The opposite error, a false alarm: a correct sentence is marked UNSUPPORTED (G5) when its cited span does not contain the name the sentence
+  uses. "The Eiffel Tower is 330 metres tall" fails against a span that says "The tower is 330 metres tall" (`name 'Eiffel' is not in the span`).
+  The fix is on the agent's side: cite a span that carries the full name, or word the sentence like the span.
 
 ## Measured catch rate
 
@@ -182,6 +185,18 @@ The run folder lives under `FNBF_HOME` (or the folder you pass) and holds the fe
 ## MCP
 
 `fnbf mcp` exposes `research_init`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`,
-`research_gaps`, `research_status`, `research_next_round`, `gate_check` and `read_public`, read-only. It does **not** expose the
-account check, the third-party reader flag, or any tool or folder argument; a run is named by an id the server hands out and lives
-under `FNBF_HOME/runs`.
+`research_gaps`, `research_status`, `research_next_round`, `gate_check` and `read_public`. They write nothing outside the server's own
+run folders and send nothing except the guarded fetches named below. It does **not** expose the account check or the third-party reader
+flag, and no tool takes a file or folder path or the name of a program to run. What each tool takes:
+
+- `research_init`: the question and a language; it returns a run id. Every other research tool and `gate_check` take that `run` id, which the
+  server hands out; a run lives under `FNBF_HOME/runs`, and an id that is not one of them is refused.
+- `research_plan` (a plan object), `research_results` (a query and search results the agent already has), `research_evidence` (evidence items),
+  `research_read` (a source id and a window), `research_gaps`, `research_status`, `research_next_round`: data only.
+- `research_fetch`: URLs or a query; each URL is fetched through the address guard.
+- `gate_check`: a `run` id and the report text.
+- `read_public`: a reader name from a fixed list and up to six strings (URLs, ids or account names, as that reader expects); the only options passed
+  through are `--captions`, `--archive-fallback` and `--lang xx`; any other option is refused.
+- `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`: text, report objects and judge
+  answers; they fetch nothing and read no file the caller names (the three `crossexam_*` tools read the judge settings from the environment or from
+  `FNBF_HOME`, which the caller cannot change).

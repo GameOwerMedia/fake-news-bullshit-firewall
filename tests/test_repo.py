@@ -24,6 +24,21 @@ class SkillTests(unittest.TestCase):
     def setUp(self):
         self.skill = SKILL.read_text(encoding="utf-8")
 
+    def test_the_filled_claim_in_the_report_step_validates_and_uses_the_exact_words(self):
+        import copy
+        import fnbf_schema
+        from helpers import sample
+        block = re.search(r"A filled claim.*?```json\n(.*?)```", self.skill, re.S)
+        self.assertTrue(block, "the report step shows a filled claim")
+        example = json.loads(block.group(1))
+        rep = sample()
+        claim = copy.deepcopy(rep["claims"][0])
+        claim.update(example)
+        rep["claims"] = [claim]
+        self.assertEqual(fnbf_schema.validate(rep), [])
+        for word in (*fnbf_schema.VERDICTS, *fnbf_schema.SOURCE_TYPES, *fnbf_schema.STANCES, *fnbf_schema.CONFIDENCE):
+            self.assertIn(f"`{word}`", self.skill, f"the report step names {word}")
+
     def test_frontmatter(self):
         m = re.match(r"^---\nname: (\S+)\ndescription: >-\n((?:  .*\n)+)---\n", self.skill)
         self.assertTrue(m, "SKILL.md needs name and a folded description")

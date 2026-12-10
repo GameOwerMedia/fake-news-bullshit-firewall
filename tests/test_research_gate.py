@@ -1115,6 +1115,9 @@ class GateUnits(unittest.TestCase):
         self.assertEqual(self.anchored("Researchers found the pier was old.", "A team found that the pier was old."), [])
         self.assertTrue(self.anchored("The EU approved the plan.", "The council approved the plan."), "acronym must be in the span")
         self.assertEqual(self.anchored("Café Łódź reopened.", "Cafe Lodz reopened after repairs."), [])
+        self.assertEqual(self.anchored("The Eiffel Tower is 330 metres tall.", "The tower is 330 metres tall."), ["name 'Eiffel' is not in the span"],
+                         "a correct sentence fails when the span uses another name for the subject: the docs tell the agent to quote the full name")
+        self.assertEqual(self.anchored("The Eiffel Tower is 330 metres tall.", "The Eiffel Tower is 330 metres tall, and opened in 1889."), [])
 
     def test_negation_en_pl(self):
         self.assertTrue(self.anchored("The board did not approve the plan.", "The board approved the plan on Friday."))

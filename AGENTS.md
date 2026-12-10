@@ -33,7 +33,7 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py check --claim "
 
 Do the research steps (SKILL.md steps 4-6) yourself with public sources, and record them in the report. BLOCKED_BY_SITE (exit 4) means a login,
 paywall, CAPTCHA or bot check: ask the user for the text, never work around it. DISALLOWED_BY_ROBOTS (exit 4): robots.txt says no; ROBOTS_UNCHECKED (exit 5): robots.txt could not be read, so the page was not fetched and the site did not say no; in both ask for the text, `--ignore-robots` only on the user's explicit opt-in. Search leads (`--evidence`), frames, OCR and transcripts are built and optional (docs/evidence.md, docs/media.md). MCP agents can use the tools `extract_claims`,
-`validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, the read-only research tools (`research_init` ... `research_next_round`), `gate_check` and `read_public` (`fnbf mcp`, optional SDK; there is no MCP tool for the account check). Install: docs/install.md.
+`validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, the research tools (`research_init` ... `research_next_round`; they write only their own run folders, and no MCP tool takes a path), `gate_check` and `read_public` (`fnbf mcp`, optional SDK; there is no MCP tool for the account check). Install: docs/install.md.
 
 ## How to read the report
 
