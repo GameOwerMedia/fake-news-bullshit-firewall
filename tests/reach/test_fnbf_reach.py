@@ -180,14 +180,30 @@ def test_web_robots_disallow_means_no_page_request():
     assert ok["status"] == "OK"
 
 
-def test_web_robots_unreachable_is_noted_and_the_page_fetch_decides():
-    for robots in ((500, "oops"), (403, "no"), (404, "")):
+def test_web_robots_4xx_means_no_rules():
+    for robots in ((404, ""), (410, ""), (401, "no"), (403, "no")):      # RFC 9309 section 2.3.1.3
         r, _ = mk(web_net(robots=robots))
         res = r.web(PAGE)
         assert res["status"] == "OK", robots
+
+
+def test_web_robots_that_cannot_be_read_means_the_page_is_not_read():
+    for robots in ((500, "oops"), (503, ""), (302, "")):                  # RFC 9309 section 2.3.1.4: assume disallowed
+        net = web_net(robots=robots)
+        res = check_envelope(mk(net)[0].web(PAGE))
+        assert res["status"] == "ROBOTS_UNCHECKED", robots
+        assert "could not check robots.txt" in res["error"]["message"] and "disallows" not in res["error"]["message"]
+        assert net.urls() == [ROBOTS], "the page itself was never requested"
     net = FakeNet().add(ROBOTS, exc=FetchTimeout("slow")).add(PAGE, 200, fx_bytes("web_article.html"), {"content-type": "text/html"})
-    res = mk(net)[0].web(PAGE)
-    assert res["status"] == "OK" and any("robots.txt was not reachable" in n for n in res["notes"])
+    res = check_envelope(mk(net)[0].web(PAGE))
+    assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS]
+
+
+def test_web_robots_larger_than_the_old_cap_is_still_parsed():
+    body = "User-agent: *\n" + "# padding\n" * 45000 + "Disallow: /late/\n"
+    assert 450_000 < len(body) < 512_000
+    res = mk(web_net(robots=(200, body)))[0].web("https://news.example.com/late/story")
+    assert res["status"] == "DISALLOWED_BY_ROBOTS"
 
 
 def test_a_guard_refusal_at_the_robots_step_refuses_the_whole_read():

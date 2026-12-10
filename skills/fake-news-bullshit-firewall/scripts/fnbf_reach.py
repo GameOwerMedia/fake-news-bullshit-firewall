@@ -61,15 +61,17 @@ TIMEOUT = "TIMEOUT"
 TOOL_MISSING = "TOOL_MISSING"
 REFUSED_BY_GUARD = "REFUSED_BY_GUARD"
 DISALLOWED_BY_ROBOTS = "DISALLOWED_BY_ROBOTS"
+ROBOTS_UNCHECKED = "ROBOTS_UNCHECKED"      # robots.txt could not be read: nothing was fetched, and the site did not say no
 OPT_IN_REQUIRED = "OPT_IN_REQUIRED"
 STATUSES = (OK, BAD_INPUT, NOT_FOUND, RATE_LIMITED, PLATFORM_BLOCKED, LOGIN_REQUIRED, NOT_AVAILABLE_WITHOUT_LOGIN,
-            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, OPT_IN_REQUIRED)
+            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, OPT_IN_REQUIRED)
 # a final status stops the chain: no other backend is tried, because another route would only be a way around it
 FINAL = {BAD_INPUT, LOGIN_REQUIRED, PLATFORM_BLOCKED, NOT_AVAILABLE_WITHOUT_LOGIN, REFUSED_BY_GUARD,
-         DISALLOWED_BY_ROBOTS, OPT_IN_REQUIRED, RATE_LIMITED}
+         DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, OPT_IN_REQUIRED, RATE_LIMITED}
 
 # --- limits -----------------------------------------------------------------------------------------
 MAX_BODY = 3_000_000
+ROBOTS_MAX = 512_000          # RFC 9309 section 2.5: a crawler parses at least 500 KiB of robots.txt
 MAX_API_BODY = 1_500_000
 MAX_TEXT_CHARS = 100_000
 MAX_REQUESTS_PER_CALL = 6
@@ -550,6 +552,8 @@ class Reach:
             att["error_code"] = RATE_LIMITED
             run.fail(RATE_LIMITED, f"HTTP 403 from {host} with the rate limit exhausted; not retried")
             return None
+        if backend == "robots" and 400 <= st < 500:
+            return resp                            # RFC 9309 section 2.3.1.3: a 4xx answer means "no rules", whatever the code (429 is handled above)
         low_head = resp.text()[:20_000].lower() if st in (400, 403, 404, 410, 503) else ""
         if resp.headers.get("cf-mitigated", "").lower() == "challenge" or (
                 st in (400, 403, 404, 410, 503) and any(m in low_head for m in _CHALLENGE)):
@@ -623,17 +627,25 @@ class Reach:
 
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
+        """RFC 9309, the same policy as `check`: 2xx applies the rules, 4xx means no rules, and a 5xx answer, another
+        status or a network error means the page is NOT read, with the status ROBOTS_UNCHECKED ("could not check
+        robots.txt, assumed disallowed"), which is not the site saying no. A refusal by the address guard and a
+        rate limit keep their own final statuses."""
         p = urllib.parse.urlsplit(url)
         robots = f"{p.scheme}://{p.netloc}/robots.txt"
-        resp = self._get(run, robots, backend="robots", limit=500_000, accept_404=True)
+        resp = self._get(run, robots, backend="robots", limit=ROBOTS_MAX, accept_404=True)
         if resp is None:
-            if run.status == REFUSED_BY_GUARD or run.status == RATE_LIMITED:
+            if run.status in (REFUSED_BY_GUARD, RATE_LIMITED, BAD_INPUT):
                 return False                       # a refusal is never read as "allowed"
-            run.status, run.error = OK, None       # robots.txt unreachable: the page fetch decides, and it is noted
-            run.notes.append("robots.txt was not reachable; the page fetch decided")
+            why = ((run.error or {}).get("message") or "no answer")[:120]
+            run.status, run.error = OK, None
+            run.fail(ROBOTS_UNCHECKED, f"could not check robots.txt of {p.netloc} ({why}); assumed disallowed, nothing was fetched")
+            return False
+        if 400 <= resp.status < 500:
             return True
-        if resp.status in (404, 410) or not (200 <= resp.status < 300):
-            return True
+        if not (200 <= resp.status < 300):
+            run.fail(ROBOTS_UNCHECKED, f"could not check robots.txt of {p.netloc} (HTTP {resp.status}); assumed disallowed, nothing was fetched")
+            return False
         rp = urllib.robotparser.RobotFileParser()
         rp.parse(resp.text().splitlines())
         if rp.can_fetch(TOOL_NAME, url):
