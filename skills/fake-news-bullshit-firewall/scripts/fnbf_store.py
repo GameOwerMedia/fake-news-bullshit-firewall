@@ -86,13 +86,23 @@ _QUOTE_MAP.update({ord(c): "-" for c in "‐‑‒–—―−﹘﹣－"})
 _ZERO_WIDTH = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x200E, 0x200F}
 
 
-def normalize_with_map(text: str, dehyphenate: bool = True) -> tuple[str, list[int], list[int]]:
+def _own_number(ch: str) -> bool:
+    """A number that is not a digit written in another width or script (category No: a superscript, a subscript, a circled
+    number, a fraction). NFKC would turn it into ASCII digits and make "1²" read as "12", so it is kept as it is. A
+    fullwidth digit is the same digit and still folds."""
+    return ord(ch) > 127 and unicodedata.category(ch) == "No"
+
+
+def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False) -> tuple[str, list[int], list[int]]:
     """(normalised, starts, ends). starts[i] and ends[i] give the half-open range of the ORIGINAL text that
     produced normalised character i, so a match can be mapped back to the stored text.
 
     Unicode NFKC (per character cluster), whitespace runs become one space, curly quotes and every dash
-    become plain ' " -, zero-width and soft-hyphen characters vanish. With dehyphenate, a hyphen at the end
-    of a line followed by a lowercase letter is a line-break hyphenation and is removed with the break."""
+    become plain ' " -, zero-width and soft-hyphen characters vanish. Numbers that are not digits (superscripts,
+    subscripts, circled numbers, fractions) are kept as they are (see _own_number). With dehyphenate, a hyphen at the end
+    of a line followed by a lowercase letter is a line-break hyphenation and is removed with the break. With keep_newlines
+    a whitespace run that holds a line break becomes one newline instead of a space, so a pattern that stops at the end of
+    a line still does."""
     out: list[str] = []
     starts: list[int] = []
     ends: list[int] = []
@@ -119,8 +129,8 @@ def normalize_with_map(text: str, dehyphenate: bool = True) -> tuple[str, list[i
                 ends.pop()
             elif broken:
                 pass                      # keep the hyphen, drop the line break: "infra-structure"
-            elif out and out[-1] != " " and j < n:
-                out.append(" ")
+            elif out and out[-1] not in " \n" and j < n:
+                out.append("\n" if keep_newlines and has_newline else " ")
                 starts.append(i)
                 ends.append(j)
             i = j
@@ -131,6 +141,8 @@ def normalize_with_map(text: str, dehyphenate: bool = True) -> tuple[str, list[i
         chunk = text[i:j]
         if len(chunk) == 1 and cp in _QUOTE_MAP:
             piece = _QUOTE_MAP[cp]
+        elif _own_number(ch):
+            piece = chunk
         else:
             piece = unicodedata.normalize("NFKC", chunk).translate(_QUOTE_MAP)
         for p in piece:
@@ -138,7 +150,7 @@ def normalize_with_map(text: str, dehyphenate: bool = True) -> tuple[str, list[i
             starts.append(i)
             ends.append(j)
         i = j
-    if out and out[-1] == " ":
+    if out and out[-1] in " \n":
         out.pop()
         starts.pop()
         ends.pop()
@@ -150,8 +162,20 @@ def normalize(text: str, dehyphenate: bool = True) -> str:
 
 
 def fold(text: str) -> str:
-    """Case and accent folding for name and word comparison (Polish l-stroke included)."""
-    t = unicodedata.normalize("NFKC", text).casefold().replace("ł", "l")
+    """Case and accent folding for name and word comparison (Polish l-stroke included). Numbers that are not digits
+    (superscripts, subscripts, circled numbers, fractions) stay as they are, as in normalize_with_map."""
+    if not text.isascii() and any(_own_number(c) for c in text):
+        pieces, start = [], 0
+        for i, c in enumerate(text):
+            if _own_number(c):
+                pieces.append(unicodedata.normalize("NFKC", text[start:i]))
+                pieces.append(c)
+                start = i + 1
+        pieces.append(unicodedata.normalize("NFKC", text[start:]))
+        t = "".join(pieces)
+    else:
+        t = unicodedata.normalize("NFKC", text)
+    t = t.casefold().replace("ł", "l")
     return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
 
 
@@ -159,9 +183,24 @@ def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
 
 
+def _joins(nt: str, i: int) -> bool:
+    """True when nt[i] is an apostrophe or a hyphen between two word characters: it is part of the word ("don't", "well-known")."""
+    return 0 < i < len(nt) - 1 and nt[i] in "'-" and _is_word(nt[i - 1]) and _is_word(nt[i + 1])
+
+
+def _edges_ok(nt: str, ns: str, k: int, end: int) -> tuple[bool, bool]:
+    """(left_ok, right_ok) for the match nt[k:end] == ns: it must begin and end on a word boundary. An apostrophe or a hyphen
+    that joins two word characters is no boundary: a match must not begin right after one ("t panic" in "don't panic"), begin
+    with one, or end with one ("the well-" in "the well-known")."""
+    left_ok = (not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])) and not _joins(nt, k - 1) and not _joins(nt, k)
+    right_ok = (not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])) and not _joins(nt, end - 1)
+    return left_ok, right_ok
+
+
 def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
     """Locate span inside text after normalisation. Returns the half-open range in the ORIGINAL text, or None.
-    Tries the line-break-hyphenation-healed form first, then the form with those hyphens kept."""
+    Tries the line-break-hyphenation-healed form first, then the form with those hyphens kept. The match must begin and
+    end on a word boundary (see _edges_ok)."""
     for dehy in (True, False):
         ns = normalize(span, dehy)
         if not ns:
@@ -173,8 +212,7 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
             if k < 0:
                 break
             end = k + len(ns)
-            left_ok = not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])
-            right_ok = not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])
+            left_ok, right_ok = _edges_ok(nt, ns, k, end)
             if left_ok and right_ok:
                 return starts[k], ends[end - 1]
             pos = k + 1
@@ -196,8 +234,7 @@ def span_cut_inside_word(text: str, span: str) -> str:
             if k < 0:
                 break
             end = k + len(ns)
-            left_ok = not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])
-            right_ok = not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])
+            left_ok, right_ok = _edges_ok(nt, ns, k, end)
             if left_ok and right_ok:
                 return ""
             best = best or ("start and end" if not left_ok and not right_ok else "start" if not left_ok else "end")
@@ -334,8 +371,6 @@ class RunStore:
             raise StoreError("the question must be a non-empty string")
         if len(question) > 4000:
             raise StoreError("the question is longer than 4000 characters")
-        if root.exists() and any(root.iterdir()):
-            raise StoreError(f"run folder {root} exists and is not empty")
         b = dict(DEFAULT_BUDGETS)
         for k, v in (budgets or {}).items():
             if k not in b:
@@ -343,20 +378,53 @@ class RunStore:
             if not isinstance(v, (int, float)) or v < 0:
                 raise StoreError(f"budget {k} must be a non-negative number")
             b[k] = min(v, BUDGET_CEILING[k])
-        root.mkdir(parents=True, exist_ok=True)
+        # Two creators of one folder must not both win. The folder is made without exist_ok (one that already exists has to
+        # be empty), and run.json is created with O_EXCL: exactly one creator owns the run, the other stops here before it
+        # writes anything. The winner writes the rest under the run lock, so a writer that opens the run meanwhile waits.
+        root.parent.mkdir(parents=True, exist_ok=True)
+        made_here = False
+        try:
+            os.mkdir(root)
+            made_here = True
+        except FileExistsError:
+            if not root.is_dir() or any(root.iterdir()):
+                raise StoreError(f"run folder {root} exists and is not empty") from None
         st = cls(root)
         meta = {"schema": SCHEMA, "question": question.strip(), "language": (language or "en")[:8],
                 "window": window or {}, "budgets": b,
-                "counters": {"queries": 0, "fetches": 0, "rounds": 1},
+                "counters": {"queries": 0, "fetches": 0, "robots": 0, "rounds": 1},
                 "created_at": now_iso(), "started_epoch": clock(), "round_log": [{"round": 1, "clusters_at_start": 0,
                                                                               "started_epoch": clock()}],
                 "stop_reason": None, "next_ids": {"S": 1, "e": 1, "q": 1}}
-        st.write_json("run.json", meta)
-        st.write_json("plan.json", {"subquestions": []})
-        st.write_json("queries.json", [])
-        st.write_json("evidence.json", [])
-        st.write_json("clusters.json", [])
-        st.write_json("fetchlog.json", [])
+        claimed = False
+        written: list[str] = []
+        try:
+            with st._lock():
+                try:
+                    fd = os.open(st.path("run.json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+                except FileExistsError:
+                    raise StoreError(f"run folder {root} exists and is not empty") from None
+                claimed = True
+                written.append("run.json")
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(_dump(meta))
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                for name, empty in (("plan.json", {"subquestions": []}), ("queries.json", []), ("evidence.json", []),
+                                    ("clusters.json", []), ("fetchlog.json", [])):
+                    st.write_json(name, empty)
+                    written.append(name)
+        except BaseException:
+            if claimed:                            # only what this call made is taken away again, never a folder that is the other creator's
+                if made_here:
+                    shutil.rmtree(root, ignore_errors=True)
+                else:
+                    for name in written + [".lock"]:
+                        try:
+                            os.unlink(root / name)
+                        except OSError:
+                            pass
+            raise
         return st
 
     @classmethod
@@ -417,6 +485,18 @@ class RunStore:
     def save_meta(self, meta: dict) -> None:
         self.write_json("run.json", meta)
 
+    def update_meta(self, change) -> dict:
+        """The way to change run.json: under the run lock the file is read again, ``change(meta)`` edits it in place, and it is
+        written back only when it differs. A snapshot read earlier is never written over what another process did since (the
+        ids it handed out, a stop it recorded, the counters it raised). Returns the meta as written."""
+        with self._lock():
+            m = self.meta()
+            before = json.dumps(m, sort_keys=True)
+            change(m)
+            if json.dumps(m, sort_keys=True) != before:
+                self.save_meta(m)
+            return m
+
     def _next_id(self, kind: str) -> str:
         with self._lock():
             m = self.meta()
@@ -458,16 +538,39 @@ class RunStore:
     def queries(self) -> list[dict]:
         return self.read_json("queries.json")
 
-    def add_query(self, text: str, norm: str, subq: str | None, round_no: int) -> dict:
+    def add_query(self, text: str, norm: str, subq: str | None, round_no: int, results: list[dict] | None = None) -> dict:
+        """Record a query. With ``results`` their file is written first, so a record in queries.json never points at a
+        results file that is not there."""
         with self._lock():
             qs = self.queries()
             if len(qs) >= MAX_QUERIES:
                 raise StoreError("query log is full")
             qid = self._next_id("q")
             rec = {"id": qid, "text": text[:300], "norm": norm, "subq": subq, "round": round_no, "at": now_iso()}
+            if results is not None:
+                self.save_results(qid, results)
             qs.append(rec)
             self.write_json("queries.json", qs)
             return rec
+
+    def record_query(self, text: str, norm: str, subq: str | None, round_no: int, results: list[dict]) -> tuple[dict, bool]:
+        """Record a query once, from the duplicate check to the last write under one hold of the run lock. Returns
+        (record, stored): stored is False when a query of the same normalised text was recorded already (by this or another
+        process) and its results file is there. A record whose results file is missing (a crash, a full disk) gets the file
+        written now. The query counter is raised in the same step whenever something was stored."""
+        with self._lock():
+            known = next((q for q in self.queries() if q["norm"] == norm), None)
+            if known is None:
+                rec = self.add_query(text, norm, subq, round_no, results=results)
+            else:
+                try:
+                    self.get_results(known["id"])
+                    return known, False
+                except StoreError:
+                    self.save_results(known["id"], results)
+                rec = known
+            self.update_meta(lambda m: m["counters"].__setitem__("queries", m["counters"]["queries"] + 1))
+            return rec, True
 
     def save_results(self, qid: str, results: list[dict]) -> None:
         if not ID_QUERY.match(qid):
