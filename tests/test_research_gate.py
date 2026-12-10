@@ -367,6 +367,22 @@ class GuardedFetcherOnLoopback(unittest.TestCase):
     def url(self, path):
         return f"http://127.0.0.1:{self.port}{path}"
 
+    def test_the_search_instance_request_follows_no_redirect_and_ignores_proxy_variables(self):
+        # the user's own SearXNG address is the one fetch that is not held to the public-address rule, so it must stay that
+        # exact URL: a redirect (to an internal address, say) is not followed and proxy settings from the environment do not apply
+        old = {k: os.environ.get(k) for k in ("HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")}
+        os.environ.update(HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
+        os.environ.pop("NO_PROXY", None)
+        os.environ.pop("no_proxy", None)
+        try:
+            direct = cr._plain_get(self.url("/ok"))
+            moved = cr._plain_get(self.url("/redir"))
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(direct.status, 200)                      # the proxy variable was ignored (nothing listens on port 9)
+        self.assertEqual(moved.status, 302)                       # the redirect was not followed
+
     def test_plain_get_and_redirect(self):
         r = cr.guarded_get(self.url("/ok"))
         self.assertEqual((r.status, r.headers["content-type"]), (200, "text/html"))
