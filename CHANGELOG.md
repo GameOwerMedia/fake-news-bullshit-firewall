@@ -57,6 +57,8 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   network error means the page is not fetched, and it is reported as `ROBOTS_UNCHECKED` ("could not check robots.txt, assumed disallowed"), a status of its
   own (exit 5), not as the site disallowing the path. The media hint says when robots.txt could not be read. Up to 512,000 bytes of robots.txt are parsed
   (it was 500,000). `--ignore-robots` stays the one explicit opt-in, on the command line only.
+- The account check refuses a repeated `--name` (BAD_NAME) or `--purpose` with exit 2 before any request; before, a plain store action kept the last value and
+  checked only that name.
 - Network and media code:
   - robots.txt errors (a network error, a 5xx answer, another status that is neither 2xx nor 4xx) no longer read as "allowed": the page is not fetched (see
     the robots.txt entry above).
