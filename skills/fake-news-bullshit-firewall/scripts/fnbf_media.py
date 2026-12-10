@@ -108,6 +108,48 @@ def child_env(env=None) -> dict:
     return out
 
 
+def _resume_threads(k32, pid: int) -> bool:
+    """Windows only: resume the threads of a process created suspended (documented toolhelp and thread calls)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _ThreadEntry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
+                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG), ("tpDeltaPri", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD)]
+
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]
+    k32.Thread32First.restype = wintypes.BOOL
+    k32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]
+    k32.Thread32Next.restype = wintypes.BOOL
+    k32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenThread.restype = wintypes.HANDLE
+    k32.ResumeThread.argtypes = [wintypes.HANDLE]
+    k32.ResumeThread.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x00000004, 0)          # TH32CS_SNAPTHREAD
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return False
+    resumed = False
+    try:
+        te = _ThreadEntry()
+        te.dwSize = ctypes.sizeof(te)
+        ok = k32.Thread32First(snap, ctypes.byref(te))
+        while ok:
+            if te.th32OwnerProcessID == pid:
+                th = k32.OpenThread(0x0002, False, te.th32ThreadID)   # THREAD_SUSPEND_RESUME
+                if th:
+                    if k32.ResumeThread(th) != 0xFFFFFFFF:
+                        resumed = True
+                    k32.CloseHandle(th)
+            ok = k32.Thread32Next(snap, ctypes.byref(te))
+    finally:
+        k32.CloseHandle(snap)
+    return resumed
+
+
 def _run_in_job(argv: list[str], **kw):
     """Windows only: run the child inside a Job Object with KILL_ON_JOB_CLOSE so a timeout terminates
     grandchildren (e.g. ffmpeg started by yt-dlp) together with the direct child."""
@@ -165,10 +207,20 @@ def _run_in_job(argv: list[str], **kw):
         if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
             k32.CloseHandle(job)
             job = None
+    if job:   # start suspended, join the job, then resume: the child cannot start a grandchild before it is in the job
+        kw["creationflags"] = kw.get("creationflags", 0) | 0x00000004   # CREATE_SUSPENDED
     try:
         with subprocess.Popen(argv, **kw) as proc:
             if job:
-                k32.AssignProcessToJobObject(job, int(proc._handle))
+                try:
+                    k32.AssignProcessToJobObject(job, int(proc._handle))
+                    if not _resume_threads(k32, proc.pid):
+                        raise OSError("could not resume the suspended child process")
+                except BaseException:
+                    k32.TerminateJobObject(job, 1)
+                    proc.terminate()
+                    proc.communicate()
+                    raise
             try:
                 out, err = proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:

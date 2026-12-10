@@ -243,6 +243,27 @@ class HardeningTests(unittest.TestCase):
             self.assertIn("STAGE FAILED: keyframe extraction", notices)
 
     @unittest.skipUnless(os.name == "nt", "Windows Job Object test")
+    def test_child_is_created_suspended_joined_to_the_job_and_then_resumed(self):
+        import subprocess
+        from unittest import mock
+        seen = {}
+        real_popen = subprocess.Popen
+
+        def spy(argv, **kw):
+            seen["flags"] = kw.get("creationflags", 0)
+            return real_popen(argv, **kw)
+
+        with mock.patch.object(M.subprocess, "Popen", spy):
+            res = M.Runner()([sys.executable, "-S", "-c", "print('ran')"], timeout=60)
+        self.assertTrue(res["ok"], res)
+        self.assertIn("ran", res["out"])
+        self.assertTrue(seen["flags"] & 0x00000004, "the child starts suspended, so it cannot start a grandchild before it is in the job")
+        with mock.patch.object(M, "_resume_threads", return_value=False):
+            res = M.Runner()([sys.executable, "-S", "-c", "print('never')"], timeout=60)
+        self.assertFalse(res["ok"])
+        self.assertNotIn("never", res["out"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job Object test")
     def test_runner_timeout_kills_grandchild_on_windows(self):
         import ctypes
         from ctypes import wintypes
