@@ -120,7 +120,7 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py selftest
 
 As a skill: run the one-liner in "Install in one click", or copy `skills/fake-news-bullshit-firewall` into your agent's skills folder,
 and ask "fact-check this" with a link or pasted text. For agents that read `AGENTS.md`, see AGENTS.md. A stdio MCP server (`fnbf mcp`)
-exposes the offline tools and the cross-check; it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
+exposes the offline tools, the cross-check and, read-only, the research steps, the gate and the readers (not the account check); it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
 
 ## Deep research, answer gate, account check, readers
 
