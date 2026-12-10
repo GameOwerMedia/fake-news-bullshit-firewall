@@ -120,7 +120,16 @@ _LINE_BREAKS = str.maketrans({c: " " for c in "\r\n\t\x0b\x0c\x85\u2028\u2029"})
 _INVISIBLE = {ord(c): None for c in "\u200b\u200e\u200f\u061c\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"}
 _ESC_BACKSLASH = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
 _ENTITY = re.compile(r"&(?=#?\w+;)")
-_BARE_URL = re.compile(r"https?://[^\s<>\"'`\[\]()\\]+", re.IGNORECASE)
+_BARE_URL = re.compile(
+    r"https?://[^\s<>\"'`\[\]()\\]+|(?<![0-9A-Za-z./-])www\.[\w-]+(?:\.[\w-]+)*(?:[:/?#][^\s<>\"'`\[\]()\\]*)?",
+    re.IGNORECASE,
+)
+_BLOCK_LEAD = re.compile(r"^(?:#|[-*+](?: |$)|([-*_])(?: *\1){2,}$|~{3,})")
+_OL_LEAD = re.compile(r"^(\d{1,9})([.)])(?=$| )")
+
+
+def _encode_url(u: str) -> str:
+    return "".join(c if (0x20 < ord(c) < 0x7F and c not in "`<>\"\\()[]|") else urllib.parse.quote(c, safe="") for c in u)
 
 
 def _escape_md(s: str) -> str:
@@ -132,24 +141,25 @@ def _escape_md(s: str) -> str:
 
 def _md(text) -> str:
     """One line of inert text. `<` and `>` become entities (so no tag can form), `[`, `]` and a backtick are
-    backslash-escaped (so no image, link, reference or code span can form), a leading `#` is escaped (no heading),
-    bare http(s) URLs become code spans (no GFM autolink), line breaks become spaces, and invisible and
-    bidirectional control characters are dropped."""
+    backslash-escaped (so no image, link, reference or code span can form), leading block markers (`#`, list markers,
+    thematic breaks, tilde fences) are escaped, bare http(s) and www. URLs become code spans (no GFM autolink), line
+    breaks become spaces, and invisible and bidirectional control characters are dropped."""
     s = "" if text is None else str(text)
     s = s.translate(_LINE_BREAKS).translate(_INVISIBLE)
     s = "".join(ch for ch in s if ch >= " " and ch != "\x7f").strip()
     out, pos = [], 0
     for m in _BARE_URL.finditer(s):
         url = m.group(0).rstrip(".,;:!?")
-        safe = _safe_url(url)
-        if not safe:
+        if not url:
             continue
         out.append(_escape_md(s[pos:m.start()]))
-        out.append(f"`{safe}`")
+        out.append(f"`{_encode_url(url)}`")
         pos = m.start() + len(url)
     out.append(_escape_md(s[pos:]))
     res = "".join(out)
-    return "\\" + res if res.startswith("#") else res
+    if _BLOCK_LEAD.match(res):
+        return "\\" + res
+    return _OL_LEAD.sub(r"\1\\\2", res, count=1)
 
 
 def _cell(text) -> str:
@@ -165,7 +175,7 @@ def _safe_url(u) -> str | None:
         return None
     if p.scheme not in ("http", "https") or not p.netloc:
         return None
-    return "".join(c if (0x20 < ord(c) < 0x7F and c not in "`<>\"\\()[]|") else urllib.parse.quote(c, safe="") for c in u)
+    return _encode_url(u)
 
 
 def _url(u) -> str:

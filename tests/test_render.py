@@ -119,6 +119,31 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("\n# Planted heading", md)
         self.assertIn(r"\# Planted heading; see `https://evil.example/x`.", md)
 
+    def test_md_neutralises_block_markers_www_and_malformed_urls(self):
+        cases = [
+            ("- bullet", r"\- bullet"),
+            ("* bullet", r"\* bullet"),
+            ("+ bullet", r"\+ bullet"),
+            ("1. ordered", r"1\. ordered"),
+            ("2) ordered", r"2\) ordered"),
+            ("---", r"\---"),
+            ("- - -", r"\- - -"),
+            ("***", r"\***"),
+            ("___", r"\___"),
+            ("~~~python", r"\~~~python"),
+            ("-5% and 1.5 million", "-5% and 1.5 million"),
+            ("see www.evil.example/x.", "see `www.evil.example/x`."),
+            ("check *www.evil.example* and (www.evil.example/a|b)", "check *`www.evil.example`* and (`www.evil.example/a%7Cb`)"),
+            ("raw https:///evil.example/x and https://...", "raw `https:///evil.example/x` and `https://`..."),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(R._md(raw), expected, raw)
+        r = sample()
+        r["scope_note"] = "1. see www.evil.example/phish and https:///bad"
+        md = R.render_markdown(r, "en")
+        self.assertIn(r"1\. see `www.evil.example/phish` and `https:///bad`", md)
+        self.assertNotIn("\n1. see ", md)
+
 
 
 class DraftLevelTests(unittest.TestCase):
