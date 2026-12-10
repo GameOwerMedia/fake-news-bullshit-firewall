@@ -40,6 +40,7 @@ EXPLICIT_DENY = tuple(ipaddress.ip_network(n) for n in (
     "2001::/32",        # Teredo (embeds an IPv4 address)
     "100::/64",         # discard-only prefix
 ))
+ALLOWED_PORTS = (80, 443)   # the ports a public page or API is served on; None lifts the limit (tests with a loopback server)
 NUMERIC_HOST = re.compile(r"^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*$", re.I)
 _getaddrinfo = socket.getaddrinfo  # one patch point for tests; never replaced in production
 
@@ -62,6 +63,12 @@ def ip_problem(addr) -> str | None:
     return None
 
 
+def port_problem(port) -> str | None:
+    if ALLOWED_PORTS is not None and port is not None and port not in ALLOWED_PORTS:
+        return f"port {port} refused (only {', '.join(map(str, ALLOWED_PORTS))})"
+    return None
+
+
 def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
     """Reason a URL must not be fetched, or None. dns=False: pure string checks (scheme, credentials, host
     shape, IP literals). dns=True also resolves the name and applies `ip_problem` to every address."""
@@ -79,6 +86,9 @@ def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
         return "credentials in the URL refused"
     if not host:
         return "no host"
+    why = port_problem(_port)
+    if why:
+        return why
     try:
         ip = ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
@@ -122,6 +132,9 @@ def guarded_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, s
     check the peer address again. Raises Refused for a refused destination, OSError for a network failure."""
     check = check or ip_problem
     host, port = address
+    why = port_problem(port)
+    if why:
+        raise Refused(why)
     err: OSError | None = None
     for fam, typ, proto, sa in resolve_public(host, port, check=check):
         sock = socket.socket(fam, typ, proto)

@@ -53,9 +53,33 @@ class Redirecting(socketserver.StreamRequestHandler):
         self.wfile.write(f"HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
 
 
-def only_loopback(real=G.ip_problem):
-    """Patch for the tests that need a loopback server: 127.0.0.1 passes, every other rule stays as it is."""
-    return mock.patch.object(G, "ip_problem", lambda ip: None if str(ip) == "127.0.0.1" else real(ip))
+class only_loopback:
+    """Patch for the tests that need a loopback server: 127.0.0.1 passes and any port is allowed; every other rule stays."""
+
+    def __init__(self, real=G.ip_problem):
+        self._patches = [mock.patch.object(G, "ip_problem", lambda ip: None if str(ip) == "127.0.0.1" else real(ip)),
+                         mock.patch.object(G, "ALLOWED_PORTS", None)]
+
+    def __enter__(self):
+        for p in self._patches:
+            p.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        for p in reversed(self._patches):
+            p.__exit__(*exc)
+
+
+class PortRuleTests(unittest.TestCase):
+    def test_only_the_web_ports_are_contacted(self):
+        for url in ("https://example.org:8443/x", "http://example.org:8080/", "https://example.org:22/", "http://93.184.216.34:6379/"):
+            self.assertIn("port", G.url_problem(url) or "", url)
+        for url in ("https://example.org/", "http://example.org:80/", "https://example.org:443/x"):
+            self.assertIsNone(G.url_problem(url), url)
+
+    def test_the_connection_itself_refuses_other_ports(self):
+        with self.assertRaises(G.Refused):
+            G.guarded_create_connection(("93.184.216.34", 8080))
 
 
 class IpRuleTests(unittest.TestCase):
@@ -304,7 +328,7 @@ class GuardProxyTests(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
-        with G.GuardProxy(check=lambda ip: None if str(ip) == "127.0.0.1" else G.ip_problem(ip)) as p:
+        with mock.patch.object(G, "ALLOWED_PORTS", None), G.GuardProxy(check=lambda ip: None if str(ip) == "127.0.0.1" else G.ip_problem(ip)) as p:
             host, pport = p.url[len("http://"):].split(":")
             with socket.create_connection((host, int(pport)), 5) as s:
                 s.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
