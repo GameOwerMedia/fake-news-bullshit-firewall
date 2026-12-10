@@ -84,6 +84,25 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   resumed); a grandchild started early could escape the job.
 - The answer-gate header no longer says "checked by the supplied judges" when the verdicts cover only some of the sentences that reached G8/G9: it says
   "partially checked", with the counts, and "entailment not checked" when none were answered or none reached G8/G9.
+- Readers, account check and fetcher, second reading (each with a regression test):
+  - The fetcher ends a call at one overall deadline (60 s) that covers the name lookup, the addresses tried (at most three per host), every redirect and each
+    chunk of the body, so a body sent one byte at a time cannot run for hours.
+  - The account check sends a request only through the run that already asked for the opt-in, the purpose, one name and the 60 second pause (the one-site
+    function refuses any other caller with `GATE_REQUIRED`), refuses a name that is not one plain name before it writes or sends anything, and reads and sets
+    the pause under one lock.
+  - A rule may put the name in a host name only as its first label (`{name}.example.org`), and a name that would add a host label is an invalid name; a name
+    rule is matched against the whole name (`bob.other` no longer passes a rule that has no end anchor).
+  - A positive JSON marker has to compare the queried name (the English Wikipedia rule now does); an empty JSON object or `null` is no longer the empty answer
+    of GitLab; a redirect to `login.php`, to the front page or to another page of the site, and a page that asks for a sign-in, are no longer read as absence.
+  - The source address written into the header of a data block and into `source_url` is one safe token (a space, line break or angle bracket is percent-encoded),
+    so an address taken from a feed, a Mastodon or ActivityPub answer, a Wikipedia answer or a GitHub answer cannot end the block early. Counts and flags that an
+    answer supplies are integers and booleans or are left out, and every string of an item is cleaned and capped.
+  - `web`, `feed` and the archive capture read the robots.txt of the address that answered when it is not the address asked for (a redirect to another path or
+    host); a long login or bot-check page is recognised from its title and first 600 characters; `login.php` and `signin.` hosts count as login pages.
+  - An address that the guard refuses by its text (loopback, private, link-local, shared or metadata addresses, local names, other ports) is not handed to the
+    archive service or to the reader proxy (`REFUSED_BY_GUARD`); a trailing dot no longer hides a local name.
+  - A caption download that is blocked, rate-limited or times out is reported as that, not as "no captions"; yt-dlp output goes to temporary files and at most
+    6 MB are read back (more is `UPSTREAM_BROKEN`, never a cut document); an out-of-range `x-ratelimit-reset` no longer ends a call with an internal error.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
