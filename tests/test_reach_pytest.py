@@ -19,6 +19,8 @@ MIN_PASSED = 680           # 686 at the time of writing; a drop below this means
 class ReachSuiteRunsUnderPytest(unittest.TestCase):
     @unittest.skipIf(os.environ.get("FNBF_SKIP_REACH_PYTEST") == "1", "FNBF_SKIP_REACH_PYTEST=1")
     def test_reach_suite(self):
+        if "PYTEST_CURRENT_TEST" in os.environ:       # set only while pytest runs a test, so it has to be read here
+            self.skipTest("already running under pytest: tests/reach is collected directly")
         try:
             import pytest  # noqa: F401
         except ImportError:

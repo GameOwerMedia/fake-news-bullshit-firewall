@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))          # helpers
+sys.path.insert(0, str(Path(__file__).resolve().parent))          # reach_helpers
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "fake-news-bullshit-firewall" / "scripts"))   # the modules under test
 
 import pytest  # noqa: E402

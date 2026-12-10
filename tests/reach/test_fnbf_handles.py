@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import fnbf_handles as h
-from helpers import Clock, FakeNet, FetchTimeout, GuardRefused, Resp, fx_json, now
+from reach_helpers import Clock, FakeNet, FetchTimeout, GuardRefused, Resp, fx_json, now
 
 RULES = h.load_rules()
 CHECKABLE = [r for r in RULES["rules"] if r["availability"] == "checkable"]

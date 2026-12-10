@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import fnbf_reach as cr
-from helpers import Clock, FakeNet, FetchTimeout, GuardRefused, Resp, fx_bytes, fx_json, now
+from reach_helpers import Clock, FakeNet, FetchTimeout, GuardRefused, Resp, fx_bytes, fx_json, now
 
 BLOCK = re.compile(r"^<<<UNTRUSTED-CONTENT ([0-9a-f]{12}) kind=(\S+) source=(\S+) fetched=(\S+)>>>\n(.*)\n<<<END-UNTRUSTED-CONTENT \1>>>$", re.S)
 
