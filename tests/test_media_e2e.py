@@ -76,5 +76,25 @@ class SyntheticFixtureE2E(unittest.TestCase):
         self.assertTrue(any("exiftool" in n for n in self.out["media"]["notices"]) or M.tool_paths(cfg={})["exiftool"]["found"])
 
 
+FFMPEG_READY = bool(FIXTURE.is_file() and shutil.which("ffmpeg") and shutil.which("ffprobe") and not os.environ.get("FNBF_SKIP_MEDIA_E2E"))
+
+
+@unittest.skipUnless(FFMPEG_READY, "needs the fixture, ffmpeg and ffprobe")
+class SyntheticFixtureWithoutOcr(unittest.TestCase):
+    """The cheap media path for CI: the stored fixture, ffmpeg and ffprobe only; no OCR, no speech model, no network."""
+
+    def test_probe_cuts_and_keyframes(self):
+        with tempfile.TemporaryDirectory() as td:
+            tools = M.tool_paths(cfg={}, env=dict(os.environ))
+            out = M.run_media(folder=Path(td), file=str(FIXTURE), transcribe=False, ocr=False, tools=tools)
+            media = out["media"]
+            self.assertEqual(out["status"], "OK")
+            self.assertEqual(S.validate(out["report"]), [])
+            self.assertEqual((media["probe"]["video"]["width"], media["probe"]["video"]["height"]), (640, 360))
+            self.assertGreater(media["duration"], 30)
+            self.assertGreaterEqual(len(media["keyframes"]), 5)
+            self.assertGreaterEqual(len(media["cuts"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
