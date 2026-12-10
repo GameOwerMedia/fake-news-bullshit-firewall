@@ -131,7 +131,7 @@ FNBF's own cross-examination (`crossexam`) judges whole claims, not sentences, s
 verdict file: `gate judge-pack` lists the sentences that passed G1 to G7 with their spans, the host agent hands them to two judges
 of different model families inside data blocks, and `gate check --verdicts file.json` takes `{"C1.s2": {"g8": "SUPPORTED", "g9": ["SUPPORTED", "PARTIAL"]}}`.
 The header then records whether the judges named by `fnbf crossexam judges` were two families or one ("single-family check, lower
-confidence"). Without verdicts the header says **entailment not checked**.
+confidence"). Without verdicts the header says **entailment not checked**. When verdicts cover only some of the sentences that reached G8/G9, it says **partially checked by the supplied judges (G8/G9): N of M sentences checked, K not checked**; verdicts that match none of them, or a report in which no sentence reached G8/G9, are "entailment not checked" again, never "checked by the supplied judges".
 
 ## What the gate cannot catch
 

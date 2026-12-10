@@ -237,7 +237,8 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
     mode = "remove" if strict else "mark"
     new = json.loads(json.dumps(report))
     total = {"sentences": 0, "factual": 0, "labels": {k: 0 for k in fnbf_gate.LABELS}, "first_failing_gate": {g: 0 for g in fnbf_gate.GATES},
-             "any_failing_gate": {g: 0 for g in fnbf_gate.GATES}, "removed": 0, "marked": 0}
+             "any_failing_gate": {g: 0 for g in fnbf_gate.GATES}, "removed": 0, "marked": 0,
+             "entailment_eligible": 0, "entailment_answered": 0}
     per_claim, surviving, not_gated = {}, set(), []
     header = None
     for c in new["claims"]:
@@ -256,6 +257,8 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
         h = header = out["header"]
         for k in ("sentences", "factual", "removed", "marked"):
             total[k] += h[k]
+        total["entailment_eligible"] += h.get("entailment_eligible") or 0
+        total["entailment_answered"] += h.get("entailment_answered") or 0
         for k, v in h["labels"].items():
             total["labels"][k] += v
         for g, v in h["first_failing_gate"].items():
@@ -275,14 +278,17 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
     total["abstentions"] = [{"subq": s["id"], "question": s["question"]} for s in plan if s["id"] not in surviving]
     hooks = bool(entailment_hook or crossexam_hooks or verdicts)
     ent = "entailment not checked"
-    if hooks:
+    if hooks and total["entailment_eligible"] > 0 and total["entailment_answered"] > 0:
         # The judges are the ones `fnbf crossexam judges` shows. The gate only records what they were, it does not run them:
         # a model call is the host agent's, and a single-family pair is labelled, never passed off as a two-family check.
         import fnbf_crossexam
         jm = fnbf_crossexam.judges_status(home=home())["mode"]
-        ent = {"two_family": "checked by the supplied judges (G8/G9), two model families",
-               "single_family": "checked by the supplied judges (G8/G9), single-family check, lower confidence"}.get(
-                   jm, "checked by the supplied judges (G8/G9); the judge families are not configured, so they are not recorded")
+        full = {"two_family": "checked by the supplied judges (G8/G9), two model families",
+                "single_family": "checked by the supplied judges (G8/G9), single-family check, lower confidence"}.get(
+                    jm, "checked by the supplied judges (G8/G9); the judge families are not configured, so they are not recorded")
+        ent = fnbf_gate.entailment_text(True, total["entailment_eligible"], total["entailment_answered"], full)
+        if ent != full and ent != "entailment not checked":
+            ent += {"two_family": ", two model families", "single_family": ", single-family check, lower confidence"}.get(jm, "")
     total["claims_not_gated"] = not_gated
     total.update(mode=mode, language=(header or {}).get("language", lang), entailment=ent,
                  notice=(header or {}).get("notice", GATE_NOTICE))

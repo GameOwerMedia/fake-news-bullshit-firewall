@@ -1323,6 +1323,42 @@ class Hooks(unittest.TestCase):
         fnbf_gate.run_gate(FX.store, FX.cite("Marlowe Bay has 15 districts. [@p09:pop]"), entailment_hook=lambda s, p: calls.append(1) or "SUPPORTED")
         self.assertEqual(calls, [])
 
+    TWO = SENT + "\n\nThe bridge is about 1.24 kilometres long. [@p05:size] [@p02:len]\n\nMarlowe Bay has 15 districts. [@p09:pop]"
+
+    def test_header_says_how_many_sentences_the_judges_covered(self):
+        report = FX.cite(self.TWO)
+        pack = fnbf_gate.judge_pack(FX.store, report)
+        self.assertEqual([p["id"] for p in pack], ["s1", "s2"], "two sentences reach G8/G9; the third fails an earlier gate")
+        # verdicts for one of the two: partial, with the counts
+        out = fnbf_gate.run_gate(FX.store, report, verdicts={"s1": {"g8": "SUPPORTED"}})
+        h = out["header"]
+        self.assertEqual(h["entailment"], "partially checked by the supplied judges (G8/G9): 1 of 2 sentences checked, 1 not checked")
+        self.assertEqual((h["entailment_eligible"], h["entailment_answered"]), (2, 1))
+        self.assertIn("Partially checked by the supplied judges (G8/G9): 1 of 2 sentences checked, 1 not checked.", out["gated_report"])
+        self.assertNotIn("Checked by the supplied judges", out["gated_report"])
+        # a half answer for G9 (one judge) does not count as an answer
+        h = fnbf_gate.run_gate(FX.store, report, verdicts={"s1": {"g9": ["SUPPORTED"]}})["header"]
+        self.assertEqual(h["entailment"], "entailment not checked")
+        # verdicts for both: checked
+        h = fnbf_gate.run_gate(FX.store, report, verdicts={"s1": {"g8": "SUPPORTED"}, "s2": {"g9": ["SUPPORTED", "PARTIAL"]}})["header"]
+        self.assertEqual(h["entailment"], "checked by the supplied judges (G8/G9)")
+        # a hook answers every sentence that reaches G8/G9
+        h = fnbf_gate.run_gate(FX.store, report, entailment_hook=lambda s, p: "SUPPORTED")["header"]
+        self.assertEqual((h["entailment"], h["entailment_answered"]), ("checked by the supplied judges (G8/G9)", 2))
+
+    def test_judge_verdicts_that_match_no_sentence_do_not_count_as_checked(self):
+        h = fnbf_gate.run_gate(FX.store, FX.cite(self.TWO), verdicts={"s9": {"g8": "SUPPORTED"}, "s3": {"g8": "SUPPORTED"}})["header"]
+        self.assertEqual(h["entailment"], "entailment not checked")      # s3 never reached G8/G9, s9 does not exist
+        self.assertEqual((h["entailment_eligible"], h["entailment_answered"]), (2, 0))
+
+    def test_no_sentence_reaching_g8_means_not_checked_even_with_a_hook(self):
+        calls = []
+        h = fnbf_gate.run_gate(FX.store, FX.cite("Marlowe Bay has 15 districts. [@p09:pop]"),
+                               entailment_hook=lambda s, p: calls.append(1) or "SUPPORTED")["header"]
+        self.assertEqual(calls, [])
+        self.assertEqual(h["entailment"], "entailment not checked")
+        self.assertEqual((h["entailment_eligible"], h["entailment_answered"]), (0, 0))
+
     def test_verdict_file_route_and_judge_pack(self):
         pack = fnbf_gate.judge_pack(FX.store, FX.cite(self.SENT + "\n\nMarlowe Bay has 15 districts. [@p09:pop]"))
         self.assertEqual([p["id"] for p in pack], ["s1"])

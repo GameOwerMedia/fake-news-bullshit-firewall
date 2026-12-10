@@ -1197,23 +1197,51 @@ def run_gate(store: RunStore, report: str, mode: str = "remove", strict_untagged
     if len(units) > MAX_SENTENCES:
         raise GateError(f"more than {MAX_SENTENCES} sentences; split the report")
     results = []
+    eligible = checked = 0
     for i, u in enumerate(units, 1):
         r = evaluate_sentence(ctx, u, i, lang, strict_untagged, fresh_policy, min_overlap)
         spans = r.pop("_spans", None)
         r.pop("_span_refs", None)
         v = (verdicts or {}).get(r["id"])
         if spans and r["label"] in ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE"):
+            eligible += 1                       # this sentence reached G8/G9
             if entailment_hook is not None or crossexam_hooks:
                 v = dict(v or {})
                 if entailment_hook is not None:
                     v["g8"] = _hook_verdict(entailment_hook, analysis_text(r["text"]), spans)
                 if crossexam_hooks:
                     v["g9"] = [_hook_verdict(h, analysis_text(r["text"]), spans) for h in crossexam_hooks][:2]
+            if _answered(v):
+                checked += 1
             apply_entailment(r, v)
         results.append(r)
-    header = build_header(ctx, results, mode, header_lang, hooks_used=bool(entailment_hook or crossexam_hooks or verdicts))
+    header = build_header(ctx, results, mode, header_lang, hooks_used=bool(entailment_hook or crossexam_hooks or verdicts),
+                          eligible=eligible, checked=checked)
     gated = build_gated(report, results, header, mode, annotate)
     return {"header": header, "sentences": results, "gated_report": gated}
+
+
+def _answered(v) -> bool:
+    """True when a judge verdict was supplied for the sentence (G8, or both G9 answers)."""
+    if not v:
+        return False
+    g9 = v.get("g9")
+    return bool(v.get("g8")) or (isinstance(g9, (list, tuple)) and len(g9) == 2)
+
+
+def entailment_text(hooks_used: bool, eligible: int | None, checked: int | None, full: str = "checked by the supplied judges (G8/G9)") -> str:
+    """The header's statement about G8/G9. Judge verdicts that cover only some of the sentences that reached G8/G9 are
+    reported as partial, with the counts; verdicts for none of them, or no sentence that reached G8/G9, is "not checked"."""
+    if not hooks_used:
+        return "entailment not checked"
+    if eligible is None or checked is None:
+        return full
+    if eligible == 0 or checked == 0:
+        return "entailment not checked"
+    if checked < eligible:
+        return (f"partially checked by the supplied judges (G8/G9): {checked} of {eligible} sentences checked, "
+                f"{eligible - checked} not checked")
+    return full
 
 
 def _hook_verdict(hook, sentence: str, spans: list[str]) -> str:
@@ -1241,7 +1269,8 @@ def judge_pack(store: RunStore, report: str, **kw) -> list[dict]:
     return out
 
 
-def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_used: bool) -> dict:
+def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_used: bool,
+                 eligible: int | None = None, checked: int | None = None) -> dict:
     labels = {k: 0 for k in LABELS}
     first = {g: 0 for g in GATES}
     hits = {g: 0 for g in GATES}
@@ -1266,7 +1295,8 @@ def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_
     return {"sentences": len(results), "factual": len(results) - labels["NON-FACTUAL"], "labels": labels,
             "first_failing_gate": first, "any_failing_gate": hits, "removed": removed, "marked": marked,
             "abstentions": abstain, "language": lang, "source_origins": origins,
-            "entailment": "checked by the supplied judges (G8/G9)" if hooks_used else "entailment not checked",
+            "entailment": entailment_text(hooks_used, eligible, checked),
+            "entailment_eligible": eligible, "entailment_answered": checked,
             "notice": "This gate reduces unsupported sentences and reports how many it removed or marked. It does not "
                       "prove that the sources are right, that the reasoning between them is sound, or that no contrary "
                       "evidence exists."}
@@ -1279,7 +1309,7 @@ def render_header(h: dict) -> str:
              f"Unsupported: {lb['UNSUPPORTED']} ({'removed' if h['removed'] else 'marked' if h['marked'] else 'none'}). "
              f"Contested: {lb['CONTESTED']}. Non-factual: {lb['NON-FACTUAL']}.",
              "First failing gate: " + ", ".join(f"{g} {n}" for g, n in h["first_failing_gate"].items() if n) + "." if any(h["first_failing_gate"].values()) else "No sentence failed a gate.",
-             f"{h['entailment'].capitalize()}.", h["notice"]]
+             f"{h['entailment'][:1].upper()}{h['entailment'][1:]}.", h["notice"]]
     return "\n".join(f"> {l}" for l in lines)
 
 

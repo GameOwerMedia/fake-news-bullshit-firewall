@@ -136,7 +136,7 @@ passages as evidence, checked verbatim at once. Search is whatever search tool y
 `gate check` then checks every factual sentence of the finished rationale against the passage it cites (citation present and real,
 passage in the stored page, numbers, dates, names and negation in the passage, at least two independent origins) and marks the sentences
 it cannot support `UNSUPPORTED`. `--strict` removes the UNSUPPORTED sentences and **only** those: a sentence that rests on one origin stays, with its
-`[single source]` mark. `render` shows the header with the counts per label. Without judges the header says "entailment not checked", and without
+`[single source]` mark. `render` shows the header with the counts per label. Without judges the header says "entailment not checked" (with judges for only some sentences it says "partially checked" and gives the counts), and without
 them the gate cannot see meaning: an independent verifier kept 8 of 12 sentences that changed the meaning of their passage without changing a
 number, name or date ("released before" for "released on", an invented verb, swapped roles) in strict mode, marked single source
 (reported to the author, not reproduced in this repository).

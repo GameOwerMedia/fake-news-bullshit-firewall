@@ -109,6 +109,33 @@ class GateOnFnbfReport(unittest.TestCase):
         self.assertIn("single-family check, lower confidence", out["answer_gate"]["header"]["entailment"])
 
 
+    def test_judge_verdicts_for_some_sentences_only_are_reported_as_partial(self):
+        two = self.fx.cite("[@p05:size] [@p02:len]")
+        rep = report_with({"C1": f"{GOOD} {self.cite} The bridge is about 1.24 kilometres long. {two}"})
+        pack = fnbf_deep.judge_pack_report(self.fx.store, rep)
+        self.assertEqual([p["id"] for p in pack], ["C1.s1", "C1.s2"])
+        with tempfile.TemporaryDirectory() as td:
+            env = {"FNBF_HOME": td, "FNBF_JUDGE_A": "anthropic:x", "FNBF_JUDGE_B": "openai:y"}
+            old = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                part = fnbf_deep.gate_report(self.fx.store, rep, verdicts={"C1.s1": {"g8": "SUPPORTED", "g9": ["SUPPORTED", "SUPPORTED"]}})
+                none = fnbf_deep.gate_report(self.fx.store, rep, verdicts={"C9.s1": {"g8": "SUPPORTED"}})
+                full = fnbf_deep.gate_report(self.fx.store, rep, verdicts={k: {"g8": "SUPPORTED"} for k in ("C1.s1", "C1.s2")})
+            finally:
+                for k, v in old.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        h = part["answer_gate"]["header"]
+        self.assertTrue(h["entailment"].startswith("partially checked by the supplied judges (G8/G9): 1 of 2 sentences checked, 1 not checked"), h["entailment"])
+        self.assertEqual((h["entailment_eligible"], h["entailment_answered"]), (2, 1))
+        self.assertEqual(none["answer_gate"]["header"]["entailment"], "entailment not checked")
+        self.assertIn("two model families", full["answer_gate"]["header"]["entailment"])
+        self.assertNotIn("partially", full["answer_gate"]["header"]["entailment"])
+        md = fnbf_render.render_markdown(part, "en")
+        self.assertIn("Entailment: partially checked", md)
+        self.assertEqual(fnbf_schema.validate(part), [])
+
+
 class ResearchFromReport(unittest.TestCase):
     """`research from-report` builds the run from the report's central claims; `attach` copies the evidence back."""
 
