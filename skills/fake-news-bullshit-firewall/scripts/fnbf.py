@@ -48,7 +48,7 @@ import fnbf_integrations  # noqa: E402
 import fnbf_render  # noqa: E402
 import fnbf_schema  # noqa: E402
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 OPTIONAL_TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "exiftool", "c2patool", "gh")
 OPTIONAL_ENV = ("FNBF_HOME", "FNBF_BLOCKLIST", "FNBF_JUDGE_A", "FNBF_JUDGE_B", "FNBF_ALLOW_SINGLE_FAMILY", "FNBF_PROVIDERS", "FNBF_CONTACT_EMAIL")
 

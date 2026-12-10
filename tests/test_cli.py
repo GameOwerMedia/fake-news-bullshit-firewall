@@ -25,7 +25,7 @@ class CliTests(unittest.TestCase):
     def test_version_and_doctor(self):
         r = run("--version")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("fnbf 0.3.0", r.stdout)
+        self.assertIn("fnbf 0.4.0", r.stdout)
         with tempfile.TemporaryDirectory() as d:
             r = run("doctor", home=d)
             self.assertEqual(r.returncode, 0, r.stderr)

@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fnbf"
-version = "0.3.0"
+version = "0.4.0"
 description = "Fake News Bullshit Firewall: a fact-checking skill for any AI agent. Atomic claims, primary sources, provenance checks, verdicts with confidence and citations."
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,6 +19,7 @@ keywords = ["agent-skills", "mcp", "claude-code", "fact-checking", "misinformati
 
 [project.optional-dependencies]
 mcp = ["mcp>=2"]
+dev = ["pytest>=8"]
 
 [project.urls]
 Homepage = "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"
@@ -34,6 +35,7 @@ packages = ["fnbf_data"]
 py-modules = [
   "fnbf", "fnbf_check", "fnbf_claims", "fnbf_crossexam", "fnbf_evidence", "fnbf_extract", "fnbf_fetch", "fnbf_ifcn",
   "fnbf_install", "fnbf_integrations", "fnbf_mcp", "fnbf_media", "fnbf_media_worker", "fnbf_netguard", "fnbf_render", "fnbf_schema", "fnbf_verify",
+  "fnbf_deep", "fnbf_gate", "fnbf_handles", "fnbf_netfetch", "fnbf_reach", "fnbf_research", "fnbf_store",
 ]
 
 [tool.setuptools.package-data]

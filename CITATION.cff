@@ -4,7 +4,7 @@ title: "Fake News Bullshit Firewall"
 abstract: "A skill for any AI agent (Claude Code, Codex, Cursor, Gemini CLI, Copilot, MCP): a fact-checking procedure that splits content into atomic claims, separates facts from opinions, researches primary sources, checks quotes, numbers, dates and media provenance, compares with IFCN-signatory fact-checkers, and gives a verdict per claim with a confidence level and links. AI-generation signals are evidence, never a verdict. Public data only."
 authors:
   - "name": "OverJK"
-version: "0.3.0"
+version: "0.4.0"
 date-released: "2026-12-09"
 repository-code: "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"
 url: "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"

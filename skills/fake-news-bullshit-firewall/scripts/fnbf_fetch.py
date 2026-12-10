@@ -34,7 +34,7 @@ from typing import Callable
 import fnbf_extract
 import fnbf_netguard
 
-UA = "Mozilla/5.0 (compatible; FNBF/0.3; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
+UA = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
 MAX_BYTES = 3_000_000
 TIMEOUT = 25
 MAX_REDIRECTS = 5

@@ -17,4 +17,4 @@ body:
     id: version
     attributes:
       label: Version and Python
-      placeholder: fnbf 0.3.0, Python 3.12
+      placeholder: fnbf 0.4.0, Python 3.12

@@ -1,6 +1,6 @@
 {
   "name": "fnbf",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fake News Bullshit Firewall, a fact-checking skill for any AI agent (Claude Code, Codex, Cursor, Gemini CLI, Copilot, MCP): atomic claims, primary sources, quote, number, date and media provenance checks, IFCN fact-checker cross-check, and a verdict per claim with confidence and links. Opinions are labelled, AI signals are evidence, public data only.",
   "author": {
     "name": "OverJK",
@@ -18,5 +18,28 @@
     "codex",
     "cursor",
     "gemini-cli"
-  ]
+  ],
+  "network": {
+    "hosts": [
+      "factchecktools.googleapis.com",
+      "api.openalex.org",
+      "api.crossref.org",
+      "*.wikipedia.org",
+      "www.wikidata.org",
+      "ec.europa.eu",
+      "api.sejm.gov.pl",
+      "isap.sejm.gov.pl",
+      "api.gdeltproject.org",
+      "ifcncodeofprinciples.poynter.org",
+      "api.github.com",
+      "public.api.bsky.app",
+      "hn.algolia.com",
+      "hacker-news.firebaseio.com",
+      "archive.org",
+      "web.archive.org",
+      "doi.org",
+      "r.jina.ai"
+    ]
+  },
+  "icon": "./.claude-plugin/icon.png"
 }

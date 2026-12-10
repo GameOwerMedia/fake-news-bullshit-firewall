@@ -62,7 +62,7 @@ class SkillTests(unittest.TestCase):
         import argparse
         import io
         import contextlib
-        known = {"doctor", "claims", "intake", "template", "validate", "level", "render", "check", "mcp", "aibf", "evidence", "ifcn", "crossexam", "attribution"}
+        known = {"doctor", "claims", "intake", "template", "validate", "level", "render", "check", "mcp", "aibf", "evidence", "ifcn", "crossexam", "attribution", "research", "gate", "handle", "read"}
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             try:
@@ -75,6 +75,19 @@ class SkillTests(unittest.TestCase):
 
 
 class MetadataTests(unittest.TestCase):
+    def test_plugin_has_an_icon_and_declares_its_hosts(self):
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        icon = ROOT / plugin["icon"]
+        self.assertTrue(icon.is_file())
+        data = icon.read_bytes()
+        self.assertEqual(data[1:4], b"PNG")
+        w, h = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        self.assertEqual(w, h)
+        self.assertTrue(512 <= w <= 2048 and len(data) < 2_000_000)
+        hosts = set(plugin["network"]["hosts"])
+        for host in ("api.openalex.org", "api.crossref.org", "api.github.com", "r.jina.ai", "factchecktools.googleapis.com", "web.archive.org"):
+            self.assertIn(host, hosts)
+
     def test_versions_agree(self):
         v = fnbf.__version__
         self.assertEqual(json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"], v)
@@ -127,7 +140,7 @@ class HygieneTests(unittest.TestCase):
         found = set()
         for p in text_files():
             found |= set(re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", p.read_text(encoding="utf-8", errors="replace")))
-        reserved = ("@example.com", "@example.org", "@example.net", "@users.noreply.github.com")
+        reserved = ("@example.com", "@example.org", "@example.net", ".example.com", ".example.org", ".example.net", "@users.noreply.github.com")
         self.assertEqual({e for e in found if not e.endswith(reserved)}, set())
 
     def test_no_imports_from_siblings(self):
