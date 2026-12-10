@@ -77,7 +77,7 @@ def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
         return "empty or too long"
     try:
         p = urllib.parse.urlsplit(url.strip())
-        host, _port = (p.hostname or "").lower(), p.port
+        host, _port = (p.hostname or "").lower().rstrip("."), p.port     # "localhost." and "127.0.0.1." are the same hosts
     except ValueError:
         return "malformed URL"
     if p.scheme not in ("http", "https"):
