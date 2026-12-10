@@ -95,6 +95,11 @@ class FetchRefused(FetchError):
     """The reference fetcher refused the address on policy grounds."""
 
 
+class GuardRefused(FetchRefused):
+    """Refused by the address guard (a non-public address, a bad port, a redirect that leaves the rule): the one refusal that
+    is never read as "no answer"."""
+
+
 # --------------------------------------------------------------------------- URLs
 
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|dclid$|yclid$|msclkid$|igsh$|igshid$|si$|ref$|ref_src$|ref_url$|mc_|_hs|"
@@ -175,13 +180,13 @@ def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, m
     body and gzip expansion capped. `deadline` bounds the whole call."""
     why = url_problem(url)
     if why:
-        raise FetchRefused(why)
+        raise GuardRefused(why)
     fetch = fnbf_netfetch.make_fetcher(timeout=min(timeout, deadline), max_bytes=max_bytes, max_redirects=max_redirects)
     try:
         r = fetch(url.strip(), "GET", {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.2",
                                        "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4"})
     except fnbf_netfetch.Refused as exc:
-        raise FetchRefused(str(exc)) from None
+        raise GuardRefused(str(exc)) from None
     except fnbf_netfetch.FetchError as exc:
         raise FetchError(str(exc)[:160]) from None
     return HttpResponse(r.status, {str(k).lower(): str(v) for k, v in r.headers.items()}, r.body, r.url, bool(r.truncated))
@@ -258,12 +263,12 @@ def _plain_get(url: str, timeout: float = 20, max_bytes: int = 2_000_000, allow_
     hdrs = {"User-Agent": UA, "Accept": "application/json"}
     if allow_localhost:
         if not isinstance(url, str) or not url or len(url) > 2048 or any(ord(c) < 33 or ord(c) == 127 for c in url):
-            raise FetchRefused("malformed search instance URL")
+            raise GuardRefused("malformed search instance URL")
         p = urllib.parse.urlsplit(url)
         if p.scheme not in ("http", "https") or not p.hostname:
-            raise FetchRefused("search instance URL must be http or https with a host")
+            raise GuardRefused("search instance URL must be http or https with a host")
         if p.username is not None or p.password is not None:
-            raise FetchRefused("credentials in the URL are not allowed")
+            raise GuardRefused("credentials in the URL are not allowed")
         port = p.port or (443 if p.scheme == "https" else 80)
         addrs = _loopback_addrs(p.hostname, port)
         if addrs:
@@ -315,7 +320,7 @@ def _plain_get(url: str, timeout: float = 20, max_bytes: int = 2_000_000, allow_
     try:
         r = nf.make_fetcher(timeout=timeout, max_bytes=max_bytes, max_redirects=5)(url, headers=hdrs)
     except nf.Refused as exc:
-        raise FetchRefused(str(exc)) from None
+        raise GuardRefused(str(exc)) from None
     except nf.FetchError as exc:
         raise FetchError(str(exc)) from None
     return HttpResponse(r.status, r.headers, r.body, r.url, r.truncated)
@@ -1013,7 +1018,7 @@ class Engine:
     def _robots_allows(self, url: str) -> tuple[bool, str]:
         """(allowed, note) with the policy of `check` (fnbf_fetch.robots_check): a 2xx answer applies the rules for the
         token FNBF (else *); a 4xx answer means no rules; a 5xx answer or no answer leaves the decision to the page
-        fetch (noted); a refusal by the address guard is not "no answer" and propagates as FetchRefused. One robots.txt
+        fetch (noted); a refusal by the address guard is not "no answer" and propagates as GuardRefused. One robots.txt
         request per origin and run."""
         p = urllib.parse.urlsplit(url)
         origin = f"{p.scheme}://{p.netloc}"
@@ -1021,9 +1026,9 @@ class Engine:
             robots_url = origin + "/robots.txt"
             try:
                 resp = _coerce_response(self.http_get(robots_url), robots_url)
-            except (FetchRefused, ResearchError):
+            except (GuardRefused, ResearchError):
                 raise
-            except Exception as exc:  # noqa: BLE001 - unreachable robots.txt: the page fetch decides, and it is noted
+            except Exception as exc:  # noqa: BLE001 - unreachable robots.txt, or a refusal that is not the address guard's: the page fetch decides, and it is noted
                 self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}); the page fetch decides")
             else:
                 if 200 <= resp.status < 300:
@@ -1056,7 +1061,7 @@ class Engine:
         if not self.ignore_robots:
             try:
                 allowed, rnote = self._robots_allows(url)
-            except FetchRefused as exc:
+            except GuardRefused as exc:
                 self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"robots.txt step: {str(exc)[:160]}"})
                 return {"refused": f"robots.txt step: {str(exc)[:160]}", "url": url}
             if not allowed:
