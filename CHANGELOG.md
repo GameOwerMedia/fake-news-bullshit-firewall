@@ -52,7 +52,7 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   id is not an account name; a file that is a symbolic link into the current folder is not accepted as yt-dlp; yt-dlp runs with `--proxy ""` and the
   caption file is fetched through the address guard; `429` inside a video id is not a rate limit.
 - `research fetch` sent no `User-Agent` (some sites answered 403): the fetcher now sets the FNBF agent when the caller passes none.
-- A refusal raised while reading a response (a redirect from https to http) stayed a refusal in the fetcher; it had been reported as a read error.
+- A refusal raised while a response was being read (a redirect from https to http) was reported as a read error; the fetcher now reports it as a refusal.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
