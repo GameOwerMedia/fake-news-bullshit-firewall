@@ -1,13 +1,18 @@
 """fnbf_render - BULLSHIT LEVEL and the markdown report, from a validated fnbf report.
 
-The level mirrors the sibling AI Influencer Bullshit Firewall (the sibling uses BULLSHIT LEVEL 0-9999; FNBF uses 0-999 by the owner's decision, built from named
-parts, a meme scale and not a verdict). Here the parts are the per-claim verdicts weighted by how
+The level mirrors the sibling AI Influencer Bullshit Firewall (the sibling uses BULLSHIT LEVEL 0-9999; FNBF uses 0-999,
+built from named parts, a meme scale and not a verdict). Here the parts are the per-claim verdicts weighted by how
 central the claim is, plus manipulation flags. Opinions, predictions, satire and questions add nothing.
 The level is deterministic: the same report gives the same number.
+
+Text in a report can come from a fetched page, so the markdown writer treats every dynamic string as data: no
+remote image, no raw HTML, no live link (addresses are shown as inline code), no heading or table of its own.
 """
 from __future__ import annotations
 
 import json
+import re
+import urllib.parse
 
 from fnbf_schema import MANIPULATION, independent_origins, is_judged
 
@@ -93,15 +98,59 @@ def level_text(lv: dict, lang: str = "en") -> str:
     return s
 
 
+# --------------------------------------------------------------------------- untrusted text
+#
+# Everything a report carries may have come from a fetched page, a transcript, an OCR line or a search hit, so
+# it is data, never markup. Every dynamic string goes through _md() (text) or _url() (an address) before it is
+# written into report.md: no remote image, no raw HTML, no live link, no heading or table of its own.
+
+_LINE_BREAKS = str.maketrans({c: " " for c in "\r\n\t\x0b\x0c\x85\u2028\u2029"})
+_INVISIBLE = {ord(c): None for c in "\u200b\u200e\u200f\u061c\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"}
+_ESC_BACKSLASH = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
+_ENTITY = re.compile(r"&(?=#?\w+;)")
+
+
+def _md(text) -> str:
+    """One line of inert text. `<` and `>` become entities (so no tag can form), `[`, `]` and a backtick are
+    backslash-escaped (so no image, link, reference or code span can form), line breaks become spaces, and
+    invisible and bidirectional control characters are dropped."""
+    s = "" if text is None else str(text)
+    s = s.translate(_LINE_BREAKS).translate(_INVISIBLE)
+    s = "".join(ch for ch in s if ch >= " " and ch != "\x7f")
+    s = _ENTITY.sub("&amp;", s)
+    s = s.replace("<", "&lt;").replace(">", "&gt;")
+    s = _ESC_BACKSLASH.sub(r"\\\\", s)
+    return s.replace("[", "\\[").replace("]", "\\]").replace("`", "\\`").strip()
+
+
 def _cell(text) -> str:
-    return str(text or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+    return _md(text).replace("|", "\\|")
+
+
+def _safe_url(u) -> str | None:
+    """An http(s) address with every character that could end a link, a code span or an attribute encoded; else None."""
+    u = str(u or "").strip()
+    try:
+        p = urllib.parse.urlsplit(u)
+    except ValueError:
+        return None
+    if p.scheme not in ("http", "https") or not p.netloc:
+        return None
+    return "".join(c if (0x20 < ord(c) < 0x7F and c not in "`<>\"\\()[]|") else urllib.parse.quote(c, safe="") for c in u)
+
+
+def _url(u) -> str:
+    """An address shown as text (a code span), never as a live link."""
+    safe = _safe_url(u)
+    return f"`{safe}`" if safe else "(address removed: not an http(s) URL)"
 
 
 def _t(t) -> str:
-    if t is None:
+    try:
+        m, s = divmod(float(t), 60)
+        return f"{int(m)}:{s:04.1f}"
+    except (TypeError, ValueError, OverflowError):
         return "?"
-    m, s = divmod(float(t), 60)
-    return f"{int(m)}:{s:04.1f}"
 
 
 def _media_section(md, L) -> list:
@@ -117,48 +166,54 @@ def _media_section(md, L) -> list:
         bits.append(f"video {v.get('width')}x{v.get('height')} {v.get('codec')}")
     if a:
         bits.append(f"audio {a.get('codec')}")
-    out.append("- " + ", ".join(b for b in bits if b))
+    out.append("- " + _md(", ".join(b for b in bits if b)))
     if (md.get("file") or {}).get("sha256"):
-        out.append(f"- sha256: {md['file']['sha256']}")
+        out.append(f"- sha256: {_md(md['file']['sha256'])}")
     tools = md.get("tools") or {}
     if tools:
-        out.append("- tools: " + ", ".join(f"{k} {v}" for k, v in tools.items()))
+        out.append("- tools: " + _md(", ".join(f"{k} {v}" for k, v in tools.items())))
     if md.get("cuts") is not None:
-        out.append(f"- {L.get('cuts', 'picture cuts')}: " + (", ".join(f"{_t(c['t'])} {c['kind']}" for c in md["cuts"][:12]) or "none"))
+        out.append(f"- {L.get('cuts', 'picture cuts')}: " + (_md(", ".join(f"{_t(c.get('t'))} {c.get('kind')}" for c in md["cuts"][:12])) or "none"))
     if md.get("audio_events") is not None:
-        out.append(f"- {L.get('audio', 'audio events')}: " + (", ".join(f"{_t(e['t'])} {e['kind']}" for e in md["audio_events"][:12]) or "none"))
+        out.append(f"- {L.get('audio', 'audio events')}: " + (_md(", ".join(f"{_t(e.get('t'))} {e.get('kind')}" for e in md["audio_events"][:12])) or "none"))
     for o in md.get("overlays") or []:
-        out.append(f"- inset box {o['box']} {_t(o.get('first'))}-{_t(o.get('last'))}" + (f": {', '.join(o.get('text') or [])}" if o.get("text") else ""))
+        out.append(f"- inset box {_md(o.get('box'))} {_t(o.get('first'))}-{_t(o.get('last'))}" + (f": {_md(', '.join(str(x) for x in (o.get('text') or [])))}" if o.get("text") else ""))
     hints = md.get("hints") or []
     if hints:
         out += ["", f"### {L.get('hints', 'Hints')}", ""]
         for h in hints:
-            out.append(f"- {h['kind']}" + (f" ({h['claim']})" if h.get("claim") else "") + f", suggests {h.get('suggests')}: {h.get('note', '')}")
+            out.append(f"- {_md(h.get('kind'))}" + (f" ({_md(h['claim'])})" if h.get("claim") else "") + f", suggests {_md(h.get('suggests'))}: {_md(h.get('note', ''))}")
     rp = md.get("reverse_image_plan") or {}
     if rp:
-        out += ["", f"### {L.get('rimg', 'Reverse image search')}", "", rp.get("note", "")]
+        out += ["", f"### {L.get('rimg', 'Reverse image search')}", "", _md(rp.get("note", ""))]
         for k, u in ((rp.get("thumbnail") or {}).get("lookups") or {}).items():
-            out.append(f"- thumbnail on [{k}]({u})")
+            out.append(f"- thumbnail on {_lookup_link(k, u)}")
         for f in rp.get("frames", []):
-            out.append(f"- frames/{f['file']} at {_t(f.get('t'))}, dHash {f.get('dhash')}")
+            out.append(f"- frames/{_md(f.get('file'))} at {_t(f.get('t'))}, dHash {_md(f.get('dhash'))}")
         if rp.get("frames"):
-            out.append("- upload at: " + ", ".join(f"[{k}]({u})" for k, u in (rp.get("upload_at") or {}).items()))
+            out.append("- upload at: " + ", ".join(_lookup_link(k, u) for k, u in (rp.get("upload_at") or {}).items()))
     ep = md.get("earliest_appearance_plan") or []
     if ep:
         out += ["", f"### {L.get('earliest', 'Earliest appearance')}", ""]
-        out += [f"- {s['what']}" + (f": {s['url']}" if s.get("url") else "") for s in ep]
+        out += [f"- {_md(s.get('what'))}" + (f": {_url(s['url'])}" if s.get("url") else "") for s in ep]
     prov = md.get("provenance") or {}
     sig = md.get("ai_signals") or []
     if prov or sig:
         out += ["", f"### {L.get('provenance', 'Provenance')}", ""]
         for k, v in prov.items():
-            out.append(f"- {k}: {json.dumps(v, ensure_ascii=False)[:400]}")
+            out.append(f"- {_md(k)}: {_md(json.dumps(v, ensure_ascii=False, default=str)[:400])}")
         for s in sig:
-            out.append(f"- {L['ai']}: {s.get('signal')} ({s.get('tool')}): {s.get('note')}")
+            out.append(f"- {L['ai']}: {_md(s.get('signal'))} ({_md(s.get('tool'))}): {_md(s.get('note'))}")
     for n in md.get("notices") or []:
-        out.append(f"- notice: {n}")
+        out.append(f"- notice: {_md(n)}")
     out.append("")
     return out
+
+
+def _lookup_link(label, url) -> str:
+    """A reverse-image-search lookup built by this tool for a fixed search site: a link, with the address fully encoded."""
+    safe = _safe_url(url)
+    return f"[{_md(label)}]({safe})" if safe else _md(label)
 
 
 def render_markdown(report: dict, lang: str = "en") -> str:
@@ -166,18 +221,18 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     s = report.get("subject", {})
     lv = level(report)
     out = [f"# {L['title']}: {_cell(s.get('title') or s.get('url'))}", ""]
-    meta = [f"- {L['subject']}: {s.get('type', '')}"]
+    meta = [f"- {L['subject']}: {_md(s.get('type', ''))}"]
     for key in ("url", "author", "published", "retrieved", "language"):
         if s.get(key):
-            meta.append(f"- {key}: {s[key]}")
+            meta.append(f"- {key}: {_url(s[key]) if key == 'url' else _md(s[key])}")
     out += meta + [""]
     out += [f"**{L['level']}: {level_text(lv, lang)}** ({L['scale_note']})", ""]
     if lv["unchecked"]:
         out += [f"> {L['draft']}", ""]
     if report.get("scope_note"):
-        out += [report["scope_note"], ""]
+        out += [_md(report["scope_note"]), ""]
     if report.get("cross_exam_notice"):
-        out += [f"> **{report['cross_exam_notice']}**", ""]
+        out += [f"> **{_md(report['cross_exam_notice'])}**", ""]
     if report.get("needs_human"):
         out += [f"> {L['human']}", ""]
     claims = report.get("claims", [])
@@ -185,81 +240,81 @@ def render_markdown(report: dict, lang: str = "en") -> str:
             f"| # | {L['claim']} | {L['type']} | {L['verdict']} | {L['confidence']} |", "|---|---|---|---|---|"]
     for c in claims:
         verdict = c.get("verdict", "")
-        shown = f"NOT_A_CLAIM ({L['not_judged']})" if verdict == "NOT_A_CLAIM" else verdict
+        shown = f"NOT_A_CLAIM ({L['not_judged']})" if verdict == "NOT_A_CLAIM" else _cell(verdict)
         if c.get("context_only"):
             shown = f"NOT_A_CLAIM ({L['context']})"
-        out.append(f"| {_cell(c.get('id'))} | {_cell(c.get('text'))} | {c.get('claim_type', '')} | {shown} | "
-                   f"{c.get('confidence', '')} |")
+        out.append(f"| {_cell(c.get('id'))} | {_cell(c.get('text'))} | {_cell(c.get('claim_type', ''))} | {shown} | "
+                   f"{_cell(c.get('confidence', ''))} |")
     out += [""]
     out += _media_section(report.get("media"), L)
     out += [f"## {L['claims']}", ""]
     for c in claims:
-        out += [f"### {c.get('id')}: {c.get('text')}", ""]
-        out.append(f"- {L['type']}: {c.get('claim_type')}; {L['verdict']}: **{c.get('verdict')}**; "
-                   f"{L['confidence']}: {c.get('confidence')}")
+        out += [f"### {_md(c.get('id'))}: {_md(c.get('text'))}", ""]
+        out.append(f"- {L['type']}: {_md(c.get('claim_type'))}; {L['verdict']}: **{_md(c.get('verdict'))}**; "
+                   f"{L['confidence']}: {_md(c.get('confidence'))}")
         if c.get("quote"):
-            out.append(f"- quote: \"{c['quote']}\"" + (f" ({c['location']})" if c.get("location") else ""))
+            out.append(f"- quote: \"{_md(c['quote'])}\"" + (f" ({_md(c['location'])})" if c.get("location") else ""))
         elif c.get("location"):
-            out.append(f"- location: {c['location']}")
+            out.append(f"- location: {_md(c['location'])}")
         att = c.get("attribution") or {}
         if c.get("claim_type") == "QUOTE":
-            out.append(f"- {L['attribution']}: {att.get('speaker') or '?'} ({att.get('verb', '')}); status: {att.get('status') or 'not checked'}")
+            out.append(f"- {L['attribution']}: {_md(att.get('speaker') or '?')} ({_md(att.get('verb', ''))}); status: {_md(att.get('status') or 'not checked')}")
         if c.get("rationale"):
-            out.append(f"- {L['why']}: {c['rationale']}")
+            out.append(f"- {L['why']}: {_md(c['rationale'])}")
         ev = c.get("evidence") or []
         if ev:
             out.append(f"- {L['evidence']} ({L['origins']}: {independent_origins(ev)}):")
             for e in ev:
-                label = e.get("title") or e.get("publisher") or e["url"]
-                out.append(f"  - [{e.get('source_type')} / {e.get('stance')}] [{_cell(label)}]({e['url']}) "
-                           f"(accessed {e.get('accessed')})" + (f": \"{e['excerpt']}\"" if e.get("excerpt") else ""))
-        checks = {k: v for k, v in (c.get("checks") or {}).items() if v.get("status") != "NOT_RUN"}
+                label = e.get("title") or e.get("publisher") or e.get("url")
+                out.append(f"  - [{_md(e.get('source_type'))} / {_md(e.get('stance'))}] {_md(label)} ({_url(e.get('url'))}) "
+                           f"(accessed {_md(e.get('accessed'))})" + (f": \"{_md(e['excerpt'])}\"" if e.get("excerpt") else ""))
+        checks = {k: v for k, v in (c.get("checks") or {}).items() if isinstance(v, dict) and v.get("status") != "NOT_RUN"}
         if checks:
             out.append(f"- {L['checks']}: " + "; ".join(
-                f"{k} {v['status']}" + (f" ({v['note']})" if v.get("note") else "") for k, v in checks.items()))
+                f"{_md(k)} {_md(v.get('status'))}" + (f" ({_md(v['note'])})" if v.get("note") else "") for k, v in checks.items()))
         man = c.get("manipulation") or []
         if man:
-            out.append(f"- {L['manipulation']}: " + "; ".join(f"{m} ({MANIPULATION[m]})" for m in man))
+            out.append(f"- {L['manipulation']}: " + "; ".join(f"{_md(m)} ({_md(MANIPULATION.get(m, ''))})" for m in man))
         for fc in c.get("fact_checkers") or []:
-            out.append(f"- {L['factcheckers']}: [{_cell(fc['org'])}]({fc['url']}) rating "
-                       f"\"{fc.get('rating', '')}\", IFCN signatory: {fc.get('ifcn_signatory', 'unknown')}")
+            out.append(f"- {L['factcheckers']}: {_md(fc.get('org'))} ({_url(fc.get('url'))}) rating "
+                       f"\"{_md(fc.get('rating', ''))}\", IFCN signatory: {_md(fc.get('ifcn_signatory', 'unknown'))}")
         leads = c.get("leads") or []
         if leads:
             ls = c.get("lead_summary") or {}
-            out.append(f"- {L['leads']}: {len(leads)}; ClaimReview {ls.get('claimreview', 0)}, PRIMARY {ls.get('primary', 0)}, {L['origins']} {ls.get('origins', '?')}")
+            out.append(f"- {L['leads']}: {len(leads)}; ClaimReview {_md(ls.get('claimreview', 0))}, PRIMARY {_md(ls.get('primary', 0))}, {L['origins']} {_md(ls.get('origins', '?'))}")
             for ld in leads[:5]:
-                extra = f" rating \"{ld['rating']}\"" if ld.get("rating") else ""
-                extra += f", IFCN: {ld['ifcn_signatory']}" if ld.get("ifcn_signatory") else ""
-                out.append(f"  - [{ld.get('source_type')} / {ld.get('provider')}] [{_cell(ld.get('title') or ld['url'])}]({ld['url']}){extra}")
+                extra = f" rating \"{_md(ld['rating'])}\"" if ld.get("rating") else ""
+                extra += f", IFCN: {_md(ld['ifcn_signatory'])}" if ld.get("ifcn_signatory") else ""
+                out.append(f"  - [{_md(ld.get('source_type'))} / {_md(ld.get('provider'))}] {_md(ld.get('title') or ld.get('url'))} ({_url(ld.get('url'))}){extra}")
         cx = c.get("cross_exam")
         if cx:
-            js = "; ".join(f"{j.get('label')} ({j.get('model_family')}): {j.get('verdict')}/{j.get('confidence')}" for j in cx.get("judges", []))
-            out.append(f"- {L['crossexam']}: {js}; " + ("agreed" if cx.get("agreement") else "disagreed -> " + str(cx.get("rule", "")))
-                       + (f" [{cx['notice']}]" if cx.get("notice") else ""))
+            js = "; ".join(f"{_md(j.get('label'))} ({_md(j.get('model_family'))}): {_md(j.get('verdict'))}/{_md(j.get('confidence'))}" for j in cx.get("judges", []))
+            out.append(f"- {L['crossexam']}: {js}; " + ("agreed" if cx.get("agreement") else "disagreed -> " + _md(cx.get("rule", "")))
+                       + (f" [{_md(cx['notice'])}]" if cx.get("notice") else ""))
         md = c.get("media")
         if md:
-            out.append(f"- {L['media']}: {_t(md.get('start'))}-{_t(md.get('end'))} ({md.get('source')}"
-                       + (f", frame {md['frame']}" if md.get("frame") else "") + ")"
-                       + "".join(f"; also {_t(a.get('start'))}-{_t(a.get('end'))} ({a.get('source')})" for a in md.get("also", [])))
+            out.append(f"- {L['media']}: {_t(md.get('start'))}-{_t(md.get('end'))} ({_md(md.get('source'))}"
+                       + (f", frame {_md(md['frame'])}" if md.get("frame") else "") + ")"
+                       + "".join(f"; also {_t(a.get('start'))}-{_t(a.get('end'))} ({_md(a.get('source'))})" for a in md.get("also", [])))
             ctx = md.get("context") or {}
             for side in ("before", "after"):
                 xs = ctx.get(side) or []
                 speech = [x for x in xs if "subtitle" in str(x.get("source")) or "transcript" in str(x.get("source"))]
                 xs = speech + [x for x in xs if x not in speech]
                 for x in xs[:3]:
-                    out.append(f"  - {L.get(side, side)} {_t(x.get('start'))}-{_t(x.get('end'))} ({x.get('source')}): \"{_cell(x.get('text'))}\"")
+                    out.append(f"  - {L.get(side, side)} {_t(x.get('start'))}-{_t(x.get('end'))} ({_md(x.get('source'))}): \"{_cell(x.get('text'))}\"")
         for h in c.get("hints") or []:
-            out.append(f"- {L.get('hint', 'hint')}: {h.get('kind')} (suggests {h.get('suggests')}): {h.get('note', '')}")
+            out.append(f"- {L.get('hint', 'hint')}: {_md(h.get('kind'))} (suggests {_md(h.get('suggests'))}): {_md(h.get('note', ''))}")
         for sig in c.get("ai_signals") or []:
             bits = [sig.get("signal", "")] + [f"{k}: {sig[k]}" for k in ("tool", "score", "note") if sig.get(k)]
-            out.append(f"- {L['ai']}: " + "; ".join(str(b) for b in bits))
+            out.append(f"- {L['ai']}: " + _md("; ".join(str(b) for b in bits)))
         out.append("")
     out += [f"## {L['parts']}", "", f"{lv['checked']} {L['counts']}; unreachable: {lv['unreachable']}; unchecked: {lv['unchecked']}.", ""]
     if lv["parts"]:
         out += [f"| # | {L['verdict']} | {L['weight']} | {L['points']} | {L['manipulation']} |", "|---|---|---|---|---|"]
         for p in lv["parts"]:
-            out.append(f"| {_cell(p['id'])} | {p['verdict']} | {p['weight']} | {p['points']} | +{p['manipulation_points']} |")
+            out.append(f"| {_cell(p['id'])} | {_cell(p['verdict'])} | {p['weight']} | {p['points']} | +{p['manipulation_points']} |")
         out.append("")
     lim = report.get("limitations") or []
-    out += [f"## {L['limits']}", ""] + ([f"- {x}" for x in lim] or [f"- {L['none']}"]) + ["", "---", L["footer"], ""]
+    out += [f"## {L['limits']}", ""] + ([f"- {_md(x)}" for x in lim] or [f"- {L['none']}"]) + ["", "---", L["footer"], ""]
     return "\n".join(out)
