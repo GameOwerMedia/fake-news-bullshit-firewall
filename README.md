@@ -132,11 +132,14 @@ sentences and says how many it removed or marked.
 
 `research` plans sub-questions from the claims of a `check` report, stores the pages you (or `research fetch`) read, and stores the exact
 passages as evidence, checked verbatim at once. Search is whatever search tool your agent already has: it passes the result list to
-`research results`; FNBF scrapes no search result page. With `FNBF_SEARXNG_URL` set it can ask your own SearXNG instance instead.
+`research results`; FNBF scrapes no search result page. With `FNBF_SEARXNG_URL` set it can ask your own SearXNG instance instead (a public address, or `localhost` with `FNBF_SEARXNG_ALLOW_LOCALHOST=1`; an instance on a private home-network address is refused, see SECURITY.md).
 `gate check` then checks every factual sentence of the finished rationale against the passage it cites (citation present and real,
 passage in the stored page, numbers, dates, names and negation in the passage, at least two independent origins) and marks the sentences
-it cannot support `UNSUPPORTED` (`--strict` removes them). `render` shows the header with the counts per label. Without judges the header says
-"entailment not checked".
+it cannot support `UNSUPPORTED`. `--strict` removes the UNSUPPORTED sentences and **only** those: a sentence that rests on one origin stays, with its
+`[single source]` mark. `render` shows the header with the counts per label. Without judges the header says "entailment not checked", and without
+them the gate cannot see meaning: an independent verifier kept 8 of 12 sentences that changed the meaning of their passage without changing a
+number, name or date ("released before" for "released on", an invented verb, swapped roles) in strict mode, marked single source
+(reported to the author, not reproduced in this repository).
 
 ```bash
 F="python skills/fake-news-bullshit-firewall/scripts/fnbf.py"; D=examples/research-demo; RUN=runs/demo
@@ -149,19 +152,30 @@ $F gate check --run $RUN --report-json $RUN/report.json --out-report $RUN/report
 $F render $RUN/report.gated.json --lang en        # "[UNSUPPORTED G5: number '900 million dollars' is not in the span]"
 ```
 
-Measured on the stored fixtures with `python tests/catch_rate.py` (16 fictional pages). The fixtures, the gate and the mutants share an
+Measured on the stored fixtures with `python tests/catch_rate.py` (29 fictional pages). The fixtures, the gate and the mutants share an
 author, so this is an **upper bound**, not a promise:
 
 | Set | Rows | Removed or marked | Passed |
 |---|---|---|---|
-| Hand-written wrong, unsupported and known-limit sentences | 39 | 34 (87%) | 4 (known limits), 1 flagged single-source |
-| Generated mutants of supported sentences (number, date, entity, negation, unit) | 37 | 36 (97%) | 0, 1 flagged single-source |
-| Good sentences kept as supported | 22 | 22 kept, 0 false alarms | |
+| Hand-written wrong, unsupported and known-limit sentences | 55 | 49 (89%) | 4 (known limits), 2 flagged single-source |
+| of which the first 39 rows | 39 | 34 (87%) | 4 (known limits), 1 flagged single-source |
+| of which 16 rows added later for cases found in testing | 16 | 15 | 0, 1 flagged single-source (a slash date is read month first in English) |
+| Generated mutants of supported sentences (number, date, entity, negation, unit) | 44 | 43 (98%) | 0, 1 flagged single-source |
+| Good sentences kept as supported | 24 | 24 kept, 0 false alarms | |
 | Sentences that rest on one origin | 7 | flagged single-source: 7 | 0 |
+
+The first 39 rows did not contain the cases found later in testing (a claim in a heading or after an unclosed code fence, a two-word sentence
+with a number, `Mark` matched to `market`, `5‰` read as `5%`, `1.234` read as 1234, and others), so their 87% hid them: run against the earlier
+code, none of the 16 added rows was removed or marked.
 
 What it cannot catch: a wrong source that looks primary, cherry-picking, a true passage used for a wrong conclusion that keeps every number,
 name and date (a swapped verb, an invented cause, swapped roles: four such rows pass), words beyond twenty, relative dates, languages other than
 English and Polish, and injection wording it has no pattern for. Only judges (G8, G9) can see the paraphrase errors, and judges disagree with people.
+
+How it reads some inputs (details in docs/research.md): a slash date such as `05/06/2024` is read **month first in English** (6 May; day first in Polish and
+with dots) and in one reading only; an `[opinion]` or `[summary]` tag is ignored when the sentence has a number or a date (a name alone does not
+override it); headings, code lines and very short sentences are checked when they carry a number, a date, a name or a citation; a zero-width or
+other format character inside a name is removed before matching.
 
 ### `handle`: the opt-in account-name check (docs/handles.md)
 
@@ -192,8 +206,8 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf.py read github repo GameO
 |---|---|
 | `check`, `evidence` | The page you name (one GET, robots.txt first), and short queries to the search and data APIs listed in docs/evidence.md. |
 | `check` on media | The video download for public videos (yt-dlp). Frames, OCR and speech recognition run locally; rapidocr may download its own models the first time it runs. |
-| `research fetch` | One GET per URL to that page's host. Other `research` steps and `gate` send nothing. |
-| `research search` | Your query, to the SearXNG instance you named. |
+| `research fetch` | One GET per URL to that page's host, after `/robots.txt` of that host (as `check` does; `--ignore-robots` opts out). Other `research` steps and `gate` send nothing. |
+| `research search` | Your query, to the SearXNG instance you named: through the address guard (a public address; an instance on a private home-network address is refused), or, only with `FNBF_SEARXNG_ALLOW_LOCALHOST=1`, to `localhost` or a loopback address. SECURITY.md has the details. |
 | `handle check` | One GET per named site, with the name you typed. |
 | `read` | One to six GETs to the source named in docs/readers.md; the URL to r.jina.ai only with `--allow-third-party jina`. |
 | MCP server | Nothing by itself; its tools do what the commands above do. |
@@ -241,7 +255,7 @@ on recorded fictional responses, and the wiring of those into `fnbf`, the report
 - No image analysis for posts yet and no accuracy measurement. Media hints are heuristics for a human. `check` yields a draft; the research and the verdicts are the analyst's.
 - A login wall, paywall, CAPTCHA or bot check ends in BLOCKED_BY_SITE; FNBF does not work around it. robots.txt is respected by default (`--ignore-robots` is an explicit opt-in). An archive capture is used only for pages that are gone, and only with `--archive`.
 - An agent can still misread or invent a source. Open every cited URL.
-- `research fetch` does not consult robots.txt (`check` does): fetch only pages you may read. A gated report is not a verified one: see "What it cannot catch" above and docs/research.md.
+- `research fetch` reads robots.txt like `check` does (`--ignore-robots` is the same explicit opt-in). A gated report is not a verified one: see "What it cannot catch" above and docs/research.md.
 
 ## Related work
 

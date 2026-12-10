@@ -66,8 +66,10 @@ answer the same tomorrow.
   unverified one in the table.
 - **YouTube** needs yt-dlp, which you install yourself. It is found by absolute path only (`FNBF_YTDLP`, or an absolute directory in `PATH`;
   the current directory is never searched), is never installed automatically, and runs with `--ignore-config --no-cache-dir --no-playlist
-  --skip-download`, in a fresh temporary folder, with a minimal environment (no keys, no proxy variables), a 120 s timeout and no cookies.
-  There is no remote transcription.
+  --skip-download --proxy ""`, in a fresh temporary folder, with a minimal environment (no keys, no proxy variables; the empty `--proxy` also
+  keeps a system proxy setting out), a 120 s timeout and no cookies. yt-dlp only dumps the metadata: the caption file is fetched by FNBF itself
+  through the address guard, so a caption address that is not public is refused. A file that is a symbolic link into the current folder is not
+  accepted as yt-dlp. There is no remote transcription.
 - **Refused by design:** login, cookies, session export, browser profiles, stealth browsers, a fake browser user agent, remote transcription,
   install scripts piped to a shell, and any rule, reader or prompt fetched at run time.
 
@@ -93,4 +95,13 @@ No cookies, no account, no API key is sent. The user agent names this tool.
 At most 6 requests per call; page bodies capped at 3 MB and returned text at 100 000 characters (a note says when it was cut); after a 429
 a host is not asked again in the same process for the time its `Retry-After` names (one minute to one hour); a 403 with
 `x-ratelimit-remaining: 0` is `RATE_LIMITED`, a 403 without it is `PLATFORM_BLOCKED` (a block does not by itself show that a login is needed).
+Answers are classified from the body, not from the status alone: a 404 or a Bluesky 400 whose body is a challenge or login page is a block, not
+`NOT_FOUND`; a block phrase anywhere in the raw body wins over a presence or absence marker; a redirect to another host, from https to http, to the
+site root or to a login path is a failure, not a successful read; a truncated body never yields `NOT_FOUND` on a phrase it could not see all of.
+
+Two reported problems were left as they are, with the reason: (1) `robots.txt` answering 4xx means no rules (RFC 9309), and 5xx leaves the decision to the
+page fetch, which is looser than RFC 9309 (a crawler must assume disallow) because FNBF fetches one page you named, and is not a crawler; the same rule
+holds for `check` and `research fetch`; (2) the opt-in `--via jina` appends the target URL to `r.jina.ai` as written, so a `?` in the target is
+the service's own query string; what that service does with it could not be verified offline, the route is marked not run live, and it is never used unless you ask for it.
+
 `read` does not search the web and does not do OCR or transcription. A reader tells you what a page said today, not whether it is true.

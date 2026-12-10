@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
-## [0.4.0] - 2026-12-10
+## [0.4.0] - unreleased
 
 ### Added
 - Deep research and the answer gate (docs/research.md): `fnbf.py research` (init, from-report, plan, results, search, fetch, add-text, tag, read, evidence,
@@ -22,12 +22,37 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ### Changed
 - One address rule: the research and reader modules fetch through `fnbf_netfetch`, a thin adapter over `fnbf_netguard`. The guard now also refuses every port
   except 80 and 443; the reference fetchers it replaces were looser (ports 8080 and 8443; some mapped and NAT64 forms judged by their embedded IPv4).
+- `research fetch` reads robots.txt of the host first, with the policy of `check` (the token `FNBF`, else `*`; 4xx no rules; 5xx or no answer leaves the
+  decision to the page fetch and the result says so; a guard refusal refuses the fetch). `--ignore-robots` is the same explicit opt-in, command line only.
+- The request to your own SearXNG instance goes through the address guard like every other fetch. An instance on a private home-network address is
+  now refused; `FNBF_SEARXNG_ALLOW_LOCALHOST=1` is the one opt-in, for `localhost` and loopback addresses only, and a redirect from there is never followed.
+- Text taken from a page or a checked post that the research glue prints outside a data block (sub-question text, run title, evidence title) is withheld
+  when it reads like an instruction to an AI; the judge pack carries its spans only inside data blocks; the gate's own header and abstention tail are
+  cut by exact match, so a paragraph of the analyst that starts with the same words is no longer dropped.
 
 ### Fixed
 - The OCR stage reports a failed stage instead of "no text": the worker names every frame that raised or came back empty with an engine warning, the time
   budget scales with the number of keyframes (150 s per frame, 600 s to 3 h, `FNBF_OCR_SECONDS_PER_FRAME`), and the report carries `media.stages.ocr` and a
   "STAGE FAILED" limitation. One full run had failed four media tests with "OCR read nothing" and passed on a repeat; the cause of that single run is not
   proven. Measured since: OCR needs about 75 s per frame idle and more than 375 s per frame under heavy CPU competition at the worker's low priority.
+- Answer gate and research engine, found by testing against hostile and edge-case input (28 cases, each with a regression test in `tests/test_gate_regressions.py`): a wrong claim
+  in a heading, a list item, a fenced or unclosed code block, image alt text, a two-word sentence or a line worded like an abstention is now checked
+  like any other sentence; a name no longer matches on its first four letters (`Mark` and `market`); a negation in the passage counts only when it
+  negates the same words (clauses are not cut at commas; only the `no` of `no. 4` is exempt); a year-shaped number is a quantity; `1.234` has one
+  reading per language; a slash date has one reading (month first in English, day first in Polish and with dots); a figure that cannot be parsed
+  can no longer be dropped; `300 K` is kelvin; `5‰` is not `5%`; `two hundred` is 200; cross-unit temperatures are compared with a tolerance; a
+  cited span cut inside a word is refused; format characters inside a name are removed before matching and bidirectional overrides are refused.
+  Source clustering no longer joins unrelated pages of one publisher or of one IP-range, a canonical link no longer makes a sentence "primary",
+  freshness comes from the publication date only, a half-written source folder no longer breaks later fetches, concurrent writes to a run are
+  locked, and nested markup past the limit can no longer smuggle a script body into the text. The 16 gate cases the first catch-rate set did not
+  contain are now rows of it (README and docs/research.md have the table, including the before/after count).
+- Account check and readers, found the same way: a 404 or a Bluesky 400 is `NOT_FOUND` only after its body was checked for a challenge or login
+  page; a block phrase in the raw body wins over a presence or absence marker; a truncated body cannot give `NOT_FOUND`; a redirect to another host,
+  from https to http, to the site root or to a login path is a failure, not a read; names and DOIs with `.` or `..` segments are refused; a Dailymotion
+  id is not an account name; a file that is a symbolic link into the current folder is not accepted as yt-dlp; yt-dlp runs with `--proxy ""` and the
+  caption file is fetched through the address guard; `429` inside a video id is not a rate limit.
+- `research fetch` sent no `User-Agent` (some sites answered 403): the fetcher now sets the FNBF agent when the caller passes none.
+- A refusal raised while reading a response (a redirect from https to http) stayed a refusal in the fetcher; it had been reported as a read error.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
