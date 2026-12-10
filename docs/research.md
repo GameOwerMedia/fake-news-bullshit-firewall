@@ -174,7 +174,7 @@ as single-source, 7 passed as non-factual or supported); with the fixes 15 are r
 | Command | Sent, to whom |
 |---|---|
 | `research init`, `plan`, `results`, `add-text`, `read`, `evidence`, `gaps`, `stop`, `next-round`, `status`, `from-report`, `attach`, `gate` | Nothing. Local files in the run folder. |
-| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are re-checked. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; 5xx or no answer leaves the decision to the page fetch; a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
+| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are re-checked. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; a 5xx answer, another status or a network error means the page is not fetched, and the result says `ROBOTS_UNCHECKED: could not check robots.txt, assumed disallowed` (not "the site disallows"); a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
 | `research search` | Your query, to the SearXNG instance you named in `FNBF_SEARXNG_URL`, and nothing else. |
 
 The run folder lives under `FNBF_HOME` (or the folder you pass) and holds the fetched pages. Delete it when you are done.

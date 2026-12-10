@@ -12,10 +12,12 @@ Hard rules, enforced here and by tests:
   * a web-archive snapshot (Wayback Machine) is a read-only fallback ONLY for pages that are gone or
     down (404, 410, 5xx, timeout, DNS failure), and only when the caller asks for it (archive=True);
   * robots.txt is respected by default (user-agent token FNBF, else *); a disallowed path is
-    DISALLOWED_BY_ROBOTS and is not fetched, unless the caller opts in with ignore_robots=True. A refusal
+    DISALLOWED_BY_ROBOTS and is not fetched, unless the caller opts in with ignore_robots=True. A robots.txt
+    that cannot be read (network error, 5xx) is ROBOTS_UNCHECKED: not fetched either, and not reported as the
+    site's refusal (RFC 9309 §2.3.1.4); a 4xx answer means no rules. A refusal
     by the address guard at the robots step refuses the whole fetch (REFUSED); it is never read as "allowed";
   * the fetched page is untrusted data.
-Statuses: OK, BLOCKED_BY_SITE, DISALLOWED_BY_ROBOTS, UNREACHABLE, NO_TEXT, NOT_TEXT, REFUSED.
+Statuses: OK, BLOCKED_BY_SITE, DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, UNREACHABLE, NO_TEXT, NOT_TEXT, REFUSED.
 Stdlib only.
 """
 from __future__ import annotations
@@ -39,13 +41,15 @@ MAX_BYTES = 3_000_000
 TIMEOUT = 25
 MAX_REDIRECTS = 5
 ROBOTS_AGENT = "FNBF"
-ROBOTS_MAX = 500_000
+ROBOTS_MAX = 512_000   # RFC 9309 §2.5: a crawler parses at least 500 KiB of robots.txt
 SHORT_TEXT = 1500      # below this many characters a block marker means a block page
 NO_TEXT_BELOW = 200    # below this many characters there is nothing to read
 
 OK, BLOCKED, UNREACHABLE, NO_TEXT, NOT_TEXT, REFUSED = (
     "OK", "BLOCKED_BY_SITE", "UNREACHABLE", "NO_TEXT", "NOT_TEXT", "REFUSED")
 ROBOTS = "DISALLOWED_BY_ROBOTS"
+ROBOTS_UNCHECKED = "ROBOTS_UNCHECKED"    # robots.txt could not be read (network error, 5xx): the page is not fetched, but the site did not say no
+UNCHECKED_MARK = "could not be checked"
 
 CAPTCHA_MARKERS = ("g-recaptcha", "h-captcha", "cf-turnstile", "hcaptcha.com/1/api.js", "recaptcha/api.js",
                    "geetest", "captcha-delivery.com", "/cdn-cgi/challenge-platform", "px-captcha")
@@ -237,7 +241,7 @@ def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIME
     except Refusal:
         raise
     except FetchError as e:
-        return False, f"robots.txt not reachable ({str(e)[:80]}); assuming disallowed"
+        return False, f"robots.txt not reachable ({str(e)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed"
     if 200 <= r.status < 300:
         rp = urllib.robotparser.RobotFileParser()
         rp.parse(decode_body(r.body, r.headers.get("content-type", "")).splitlines())
@@ -246,7 +250,12 @@ def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIME
         return False, "robots.txt disallows this path for FNBF"
     if 400 <= r.status < 500:
         return True, ""
-    return False, f"robots.txt answered HTTP {r.status}; assuming disallowed"
+    return False, f"robots.txt answered HTTP {r.status}, so it {UNCHECKED_MARK}; assumed disallowed"
+
+
+def robots_status(note: str) -> str:
+    """The status of a robots.txt refusal: the site said no (ROBOTS), or it could not be read (ROBOTS_UNCHECKED)."""
+    return ROBOTS_UNCHECKED if UNCHECKED_MARK in (note or "") else ROBOTS
 
 
 # --------------------------------------------------------------------------- archive (read-only fallback)
@@ -328,8 +337,8 @@ def fetch_page(url: str, *, http_get: Callable = default_get, archive: bool = Fa
         if note:
             out.notes.append(note)
         if not allowed:
-            out.status, out.error = ROBOTS, note
-            return out  # no page fetch and no archive copy: the site said no
+            out.status, out.error = robots_status(note), note
+            return out  # no page fetch and no archive copy
     try:
         res = http_get(url, timeout, max_bytes)
     except Refusal as e:

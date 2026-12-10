@@ -21,13 +21,15 @@ import fnbf_fetch
 import fnbf_render
 import fnbf_schema
 
-EXIT = {fnbf_fetch.OK: 0, fnbf_fetch.REFUSED: 2, fnbf_fetch.BLOCKED: 4, fnbf_fetch.ROBOTS: 4, fnbf_fetch.UNREACHABLE: 5,
+EXIT = {fnbf_fetch.OK: 0, fnbf_fetch.REFUSED: 2, fnbf_fetch.BLOCKED: 4, fnbf_fetch.ROBOTS: 4, fnbf_fetch.ROBOTS_UNCHECKED: 5, fnbf_fetch.UNREACHABLE: 5,
         fnbf_fetch.NO_TEXT: 5, fnbf_fetch.NOT_TEXT: 5, "TOOLS_MISSING": 3}
 HINTS = {
     fnbf_fetch.BLOCKED: "The page needs a login, a paywall, a CAPTCHA or passes a bot check. FNBF does not bypass any of them. "
                         "Paste the article text (fnbf.py check <url> --file article.txt) or attach a screenshot.",
     fnbf_fetch.ROBOTS: "The site's robots.txt disallows automated reading of this page, so FNBF did not fetch it. Paste the text "
                        "(fnbf.py check <url> --file article.txt), or, if you accept the responsibility, rerun with --ignore-robots (opt-in).",
+    fnbf_fetch.ROBOTS_UNCHECKED: "robots.txt of the site could not be read (network error or a 5xx answer), so FNBF did not fetch the page; this is not the site "
+                                 "saying no. Try again later, paste the text (fnbf.py check <url> --file article.txt), or, if you accept the responsibility, rerun with --ignore-robots (opt-in).",
     fnbf_fetch.UNREACHABLE: "The page is gone or down. Try --archive (read-only web-archive capture) or paste the text.",
     fnbf_fetch.NO_TEXT: "Nothing readable came back; the page is probably drawn by scripts. Paste the text.",
     fnbf_fetch.NOT_TEXT: "Not an HTML or text page, or not a readable media file. Paste the text, or give a video with --file.",

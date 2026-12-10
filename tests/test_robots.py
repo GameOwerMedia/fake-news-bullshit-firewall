@@ -43,12 +43,12 @@ class RobotsTests(unittest.TestCase):
         for code in (500, 503):
             net = X.FakeNet({ROBOTS: robots("oops", status=code), URL: PAGE})
             res = F.fetch_page(URL, http_get=net, archive=True)
-            self.assertEqual(res.status, F.ROBOTS, code)
+            self.assertEqual(res.status, F.ROBOTS_UNCHECKED, code)
             self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
             self.assertTrue(any(f"robots.txt answered HTTP {code}" in n for n in res.notes))
         net = X.FakeNet({ROBOTS: F.FetchError("timeout"), URL: PAGE})
         res = F.fetch_page(URL, http_get=net, archive=True)
-        self.assertEqual(res.status, F.ROBOTS)
+        self.assertEqual(res.status, F.ROBOTS_UNCHECKED)
         self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
         self.assertTrue(any("robots.txt not reachable" in n for n in res.notes))
 

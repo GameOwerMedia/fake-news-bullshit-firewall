@@ -284,7 +284,8 @@ class GateAndStoreRegressions(unittest.TestCase):
                     f"<html><body><p>{PAD * 2} Acme reported 10 million dollars in 2024.</p></body></html>"
                 ),
             }
-            eng.http_get = lambda u: {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": pages[u].encode()}
+            eng.http_get = lambda u: ({"status": 404, "headers": {}, "url": u, "body": b""} if u.endswith("/robots.txt") else
+                                      {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": pages[u].encode()})
             s1 = eng.fetch("https://reuters.example/story", kind="primary")["source"]
             s2 = eng.fetch("https://copycat.example/post")["source"]
             s3 = eng.fetch("https://syndicate.example/repost")["source"]
@@ -448,19 +449,33 @@ class RobotsPolicyTests(unittest.TestCase):
         with tmp:
             self.assertIn("DISALLOWED_BY_ROBOTS", eng.fetch("https://news.example/a")["refused"])
 
-    def test_4xx_means_no_rules_and_5xx_or_no_answer_leaves_it_to_the_page(self):
-        for robots in ((404, b""), (403, b"nope"), (503, b""), cr.FetchError("timeout")):
+    def test_4xx_means_no_rules_and_5xx_or_a_network_error_means_not_fetched(self):
+        for robots in ((404, b""), (401, b"nope"), (403, b"nope"), (429, b"slow")):     # RFC 9309 §2.3.1.3: no rules
             tmp, st, eng, calls = self._engine(robots)
             with tmp:
                 res = eng.fetch("https://news.example/a")
                 self.assertIn("source", res, msg=str(robots))
-                if not (isinstance(robots, tuple) and robots[0] < 500):
-                    self.assertIn("page fetch decides", res.get("robots_note", ""), msg=str(robots))   # said in the result
-                else:
-                    self.assertNotIn("robots_note", res)
+                self.assertNotIn("robots_note", res)
+        for robots in ((500, b""), (503, b""), (302, b""), cr.FetchError("timeout"), OSError("reset")):   # §2.3.1.4: assume disallowed
+            tmp, st, eng, calls = self._engine(robots)
+            with tmp:
+                res = eng.fetch("https://news.example/a")
+                self.assertIn("refused", res, msg=str(robots))
+                self.assertIn("ROBOTS_UNCHECKED", res["refused"])                # not "the site disallows"
+                self.assertIn("could not be checked", res["refused"])
+                self.assertNotIn("DISALLOWED_BY_ROBOTS", res["refused"])
+                self.assertEqual(calls, ["https://news.example/robots.txt"])    # the page was never requested
         tmp, st, eng, calls = self._engine((404, b""), ignore=True)
         with tmp:
             self.assertIn("not consulted", eng.fetch("https://news.example/a")["robots_note"])
+
+    def test_robots_larger_than_the_old_cap_is_still_parsed(self):
+        assert cr.ROBOTS_MAX >= 512_000
+        body = (b"User-agent: *\n" + b"# padding\n" * 45000 + b"Disallow: /late/\n")      # the rule sits after about 450 KB
+        assert 450_000 < len(body) < 512_000
+        tmp, st, eng, calls = self._engine((200, body))
+        with tmp:
+            self.assertIn("DISALLOWED_BY_ROBOTS", eng.fetch("https://news.example/late/x")["refused"])
 
     def test_a_guard_refusal_at_the_robots_step_refuses_the_whole_fetch(self):
         tmp, st, eng, calls = self._engine(cr.GuardRefused("address refused"))

@@ -1141,8 +1141,11 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
             except fnbf_fetch.Refusal as exc:   # the guard refused the destination: refuse the whole fetch
                 return stop(fnbf_fetch.REFUSED, f"address guard: {exc}")
             if not ok:
-                return stop(fnbf_fetch.ROBOTS, note, "The site's robots.txt disallows automated reading of this page. "
-                            "Download the video yourself if you may, and run fnbf.py check --file video.mp4; or rerun with --ignore-robots (opt-in).")
+                st = fnbf_fetch.robots_status(note)
+                what = ("The site's robots.txt disallows automated reading of this page. " if st == fnbf_fetch.ROBOTS else
+                        "robots.txt of the site could not be read, so the page was not fetched (this is not the site saying no). ")
+                return stop(st, note, what + "Download the video yourself if you may, and run fnbf.py check --file video.mp4; "
+                            "or rerun with --ignore-robots (opt-in).")
             if note:
                 notes.append(note)
         if not have("yt-dlp"):

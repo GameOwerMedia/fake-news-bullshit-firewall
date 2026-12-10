@@ -253,9 +253,9 @@ on recorded fictional responses, and the wiring of those into `fnbf`, the report
 - Fetched text is untrusted data, and an injection attempt is a finding, not an instruction. The offline checks are a
   mechanical tier; the agent reads the evidence and decides.
 - No image analysis for posts yet and no accuracy measurement. Media hints are heuristics for a human. `check` yields a draft; the research and the verdicts are the analyst's.
-- A login wall, paywall, CAPTCHA or bot check ends in BLOCKED_BY_SITE; FNBF does not work around it. robots.txt is respected by default (`--ignore-robots` is an explicit opt-in). An archive capture is used only for pages that are gone, and only with `--archive`.
+- A login wall, paywall, CAPTCHA or bot check ends in BLOCKED_BY_SITE; FNBF does not work around it. robots.txt is respected by default, RFC 9309 style: 4xx means no rules, and a robots.txt that cannot be read (network error, 5xx) means the page is not fetched, reported as ROBOTS_UNCHECKED and never as "the site disallows" (`--ignore-robots` is an explicit opt-in, command line only). An archive capture is used only for pages that are gone, and only with `--archive`.
 - An agent can still misread or invent a source. Open every cited URL.
-- `research fetch` reads robots.txt like `check` does (`--ignore-robots` is the same explicit opt-in). A gated report is not a verified one: see "What it cannot catch" above and docs/research.md.
+- `research fetch`, the media path and the readers read robots.txt with the same policy as `check` (`--ignore-robots` is the same explicit opt-in). A gated report is not a verified one: see "What it cannot catch" above and docs/research.md.
 
 ## Related work
 

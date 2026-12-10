@@ -289,8 +289,14 @@ class MediaPathTests(unittest.TestCase):
         for reply in (F.FetchError("timeout"), X.resp(status=503, body="oops", ctype="text/plain", url="https://video.example.com/robots.txt")):
             net = X.FakeNet({"https://video.example.com/robots.txt": reply})
             out, calls = self.run_media("https://video.example.com/v.mp4", http_get=net, url_guard=lambda u: None)
-            self.assertEqual(out["status"], F.ROBOTS)
+            self.assertEqual(out["status"], F.ROBOTS_UNCHECKED)          # could not be checked: not the site saying no
             self.assertEqual(calls, [])
+            self.assertIn("could not be read", out["hint"])
+            self.assertNotIn("disallows", out["hint"])
+        net = X.FakeNet({"https://video.example.com/robots.txt": X.resp(body="User-agent: *\nDisallow: /\n", ctype="text/plain", url="https://video.example.com/robots.txt")})
+        out, calls = self.run_media("https://video.example.com/v.mp4", http_get=net, url_guard=lambda u: None)
+        self.assertEqual(out["status"], F.ROBOTS)
+        self.assertIn("disallows", out["hint"])
 
     def test_yt_dlp_runs_behind_the_guard_proxy_and_the_url_follows_a_double_dash(self):
         out, calls = self.run_media("https://video.example.com/v.mp4", ignore_robots=True, url_guard=lambda u: None)

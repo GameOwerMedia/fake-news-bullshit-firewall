@@ -16,6 +16,7 @@ Output folder: `$FNBF_HOME/checks/<stamp>_<slug>/` (default `~/.fnbf`) with `rep
 | OK | 0 | text read; draft report written |
 | REFUSED | 2 | not a public http(s) page (other scheme, credentials in the URL, localhost, or an address that is not globally routable: private, loopback, link-local, carrier-grade NAT 100.64.0.0/10, IPv4-mapped, NAT64, 6to4, Teredo). A refusal at the robots.txt step refuses the whole fetch |
 | DISALLOWED_BY_ROBOTS | 4 | the site's robots.txt disallows the path for FNBF (or for *); the page is not fetched |
+| ROBOTS_UNCHECKED | 5 | robots.txt of the site could not be read (network error, 5xx or another status that is neither 2xx nor 4xx): the page is not fetched, and the report says this is not the site saying no |
 | BLOCKED_BY_SITE | 4 | login wall, paywall, CAPTCHA or bot check; no claims are produced and nothing is bypassed |
 | UNREACHABLE | 5 | DNS or connection failure, HTTP 4xx/5xx other than the blocking codes, timeout |
 | NO_TEXT | 5 | the page has almost no readable text (probably drawn by scripts) |
@@ -42,9 +43,9 @@ miss would cost a wrong report, so the detector leans towards blocking.
 
 Before the page, FNBF reads `/robots.txt` of the host and obeys the rules for the token `FNBF` (else `*`). A 2xx answer: the rules apply; a 4xx
 answer: there are no rules (RFC 9309 §2.3.1.3); a 5xx answer, another non-2xx/4xx status, or a network error: assumed disallowed (RFC 9309
-§2.3.1.4), so it ends in DISALLOWED_BY_ROBOTS and is never read as allowed; a refusal by the address guard is not a network error: the whole
+§2.3.1.4), so the page is not fetched and it ends in ROBOTS_UNCHECKED ("could not check robots.txt, assumed disallowed", never reported as "the site disallows"); a refusal by the address guard is not a network error: the whole
 fetch is REFUSED. A
-disallowed path ends in DISALLOWED_BY_ROBOTS: no page fetch and no archive copy. `--ignore-robots` is an explicit opt-in for one run (for
+disallowed path ends in DISALLOWED_BY_ROBOTS: no page fetch and no archive copy (the same for ROBOTS_UNCHECKED). Only the first 512,000 bytes of robots.txt are read (RFC 9309 asks for at least 500 KiB). `--ignore-robots` is an explicit opt-in for one run (for
 example when the publisher has allowed it); the report says robots.txt was not consulted. It never covers logins, paywalls or CAPTCHAs.
 Pasted text (`--text`, `--file`) involves no fetch, so robots.txt does not apply. Search and data APIs (Phase 2) are called through their
 published APIs, which are meant for programs.

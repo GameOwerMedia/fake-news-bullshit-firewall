@@ -64,7 +64,8 @@ ENV_SEARXNG = "FNBF_SEARXNG_URL"
 ENV_SEARXNG_LOCALHOST = "FNBF_SEARXNG_ALLOW_LOCALHOST"
 UA = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
 ROBOTS_AGENT = "FNBF"                       # the same token and policy as fnbf_fetch (the `check` command)
-ROBOTS_MAX = 500_000
+UNCHECKED_MARK = "could not be checked"
+ROBOTS_MAX = 512_000                        # RFC 9309 §2.5: at least 500 KiB are parsed
 MIN_TEXT_CHARS = 120
 MIN_SPAN_CHARS = 15
 MINHASH_K = 64
@@ -913,7 +914,7 @@ class Engine:
         self.search = search
         self.clock = clock
         self.ignore_robots = bool(ignore_robots)      # an opt-in per run, never a default; the MCP server does not offer it
-        self._robots: dict[str, tuple] = {}           # origin -> (RobotFileParser or None, note)
+        self._robots: dict[str, tuple] = {}           # origin -> (RobotFileParser or None, note, usable)
 
     # ---- budgets and stop
     def _budget_check(self, kind: str) -> dict:
@@ -1016,10 +1017,11 @@ class Engine:
 
     # ---- fetch
     def _robots_allows(self, url: str) -> tuple[bool, str]:
-        """(allowed, note) with the policy of `check` (fnbf_fetch.robots_check): a 2xx answer applies the rules for the
-        token FNBF (else *); a 4xx answer means no rules; a 5xx answer or no answer leaves the decision to the page
-        fetch (noted); a refusal by the address guard is not "no answer" and propagates as GuardRefused. One robots.txt
-        request per origin and run."""
+        """(allowed, note) with the policy of `check` (fnbf_fetch.robots_check, RFC 9309): a 2xx answer applies the rules for
+        the token FNBF (else *); a 4xx answer means no rules; a 5xx answer, another status or a network error means the
+        page is NOT fetched and the note says "could not be checked" (never "the site disallows"); a refusal by the address
+        guard propagates as GuardRefused. A fetcher handed to the engine that simply has no answer for robots.txt (an
+        offline set of pages: a plain FetchRefused) counts as no answer and is noted. One robots.txt request per origin and run."""
         p = urllib.parse.urlsplit(url)
         origin = f"{p.scheme}://{p.netloc}"
         if origin not in self._robots:
@@ -1028,18 +1030,22 @@ class Engine:
                 resp = _coerce_response(self.http_get(robots_url), robots_url)
             except (GuardRefused, ResearchError):
                 raise
-            except Exception as exc:  # noqa: BLE001 - unreachable robots.txt, or a refusal that is not the address guard's: the page fetch decides, and it is noted
-                self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}); the page fetch decides")
+            except FetchRefused as exc:
+                self._robots[origin] = (None, f"robots.txt was not answered by the supplied fetcher ({str(exc)[:60]}); the page fetch decides", True)
+            except Exception as exc:  # noqa: BLE001 - a network failure: robots.txt could not be read
+                self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
             else:
                 if 200 <= resp.status < 300:
                     rp = urllib.robotparser.RobotFileParser()
                     rp.parse(decode_body(resp.body[:ROBOTS_MAX], resp.headers.get("content-type", "")).splitlines())
-                    self._robots[origin] = (rp, "")
+                    self._robots[origin] = (rp, "", True)
                 elif 400 <= resp.status < 500:
-                    self._robots[origin] = (None, "")
+                    self._robots[origin] = (None, "", True)
                 else:
-                    self._robots[origin] = (None, f"robots.txt answered HTTP {resp.status}; the page fetch decides")
-        rp, note = self._robots[origin]
+                    self._robots[origin] = (None, f"robots.txt answered HTTP {resp.status}, so it {UNCHECKED_MARK}; assumed disallowed", False)
+        rp, note, ok = self._robots[origin]
+        if not ok:
+            return False, note
         if rp is not None and not rp.can_fetch(ROBOTS_AGENT, url):
             return False, "robots.txt disallows this path for FNBF"
         return True, note
@@ -1065,8 +1071,9 @@ class Engine:
                 self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"robots.txt step: {str(exc)[:160]}"})
                 return {"refused": f"robots.txt step: {str(exc)[:160]}", "url": url}
             if not allowed:
-                self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": "DISALLOWED_BY_ROBOTS: " + rnote})
-                return {"refused": "DISALLOWED_BY_ROBOTS: " + rnote + "; nothing was fetched (give the text with add-text, "
+                label = "ROBOTS_UNCHECKED" if UNCHECKED_MARK in rnote else "DISALLOWED_BY_ROBOTS"
+                self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": label + ": " + rnote})
+                return {"refused": label + ": " + rnote + "; nothing was fetched (give the text with add-text, "
                                    "or rerun with --ignore-robots only if the publisher has allowed it)", "url": url}
         m = self._budget_check("fetch")
         m["counters"]["fetches"] += 1

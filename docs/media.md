@@ -58,7 +58,7 @@ No cookies, no login, no browser profile: yt-dlp runs with `--ignore-config --no
 subscription or an age check is BLOCKED_BY_SITE. The video address is resolved and refused unless every address is globally routable
 before yt-dlp starts, and yt-dlp runs behind a loopback proxy (`--proxy`, address guard in `fnbf_netguard.py`) that applies the same rule to
 its own lookups and redirects; a refusal ends the check as REFUSED. ffmpeg and ffprobe read the local file only (`-protocol_whitelist file`),
-and a text playlist or manifest saved under a media name is refused instead of being opened. robots.txt of the page is respected unless `--ignore-robots`. Every tool runs as an external
+and a text playlist or manifest saved under a media name is refused instead of being opened. robots.txt of the page is respected unless `--ignore-robots`, with the policy of `check` (4xx no rules; a robots.txt that cannot be read stops the run with the status `ROBOTS_UNCHECKED`, and the hint says it could not be read, not that the site disallows). Every tool runs as an external
 process with a timeout, below-normal priority on Windows, one at a time, and a clean environment (no tokens or keys; HF_HUB_OFFLINE=1 so
 a speech model is never downloaded silently). GPL tools are called, never bundled. The downloaded file, frames and transcripts stay in
 the local check folder (`~/.fnbf/checks/...`).

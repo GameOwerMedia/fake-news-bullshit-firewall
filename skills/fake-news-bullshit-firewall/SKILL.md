@@ -90,7 +90,7 @@ python "<skill-folder>/scripts/fnbf.py" mcp                                     
 ```
 
 `fnbf.py check` (Phase 1, text only, docs/check-pipeline.md) reads one public page or pasted text and writes a DRAFT report: claim
-candidates, every FACT and QUOTE claim UNCHECKED. It respects robots.txt (DISALLOWED_BY_ROBOTS; `--ignore-robots` only when the user explicitly opts in) and returns BLOCKED_BY_SITE on a login, paywall, CAPTCHA or bot check and never works around it;
+candidates, every FACT and QUOTE claim UNCHECKED. It respects robots.txt (DISALLOWED_BY_ROBOTS; ROBOTS_UNCHECKED when robots.txt could not be read, which also means not fetched; `--ignore-robots` only when the user explicitly opts in) and returns BLOCKED_BY_SITE on a login, paywall, CAPTCHA or bot check and never works around it;
 then ask the user for the text. Phase 2 (text only) adds leads from search providers (`evidence`, docs/evidence.md), a dated IFCN signatories
 snapshot, and the two-judge cross-examination protocol (`crossexam`, docs/cross-exam.md). Leads are search hits, not evidence. Phase 3
 (docs/media.md): `check <video-url>` or `check --file clip.mp4` reads a public video (never behind a login, subscription or age check)
