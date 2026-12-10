@@ -101,6 +101,17 @@ class MetadataTests(unittest.TestCase):
         self.assertTrue(n.startswith("Fake News Bullshit Firewall (FNBF)"))
         self.assertFalse((ROOT / "NOTICE.md").exists())
 
+    def test_notice_credits_the_ifcn_snapshot_with_source_and_date(self):
+        n = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        snap = json.loads((SCRIPTS.parent / "data" / "ifcn-signatories.json").read_text(encoding="utf-8"))
+        self.assertIn(snap["source_url"], n)
+        self.assertIn(snap["retrieved"], n)
+        self.assertIn("International Fact-Checking Network", n)
+
+    def test_notice_holds_the_mit_text_of_the_adapted_code(self):
+        n = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        self.assertIn("Permission is hereby granted, free of charge", n)
+
     def test_notice_attributes_sources(self):
         n = (ROOT / "NOTICE").read_text(encoding="utf-8")
         self.assertIn("aibf_verify.py", n)
