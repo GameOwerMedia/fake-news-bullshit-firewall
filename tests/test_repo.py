@@ -174,6 +174,10 @@ class PackagingTests(unittest.TestCase):
         for needle in (".claude/settings.local.json", "*.fnbf-bak", ".coverage", ".ruff_cache/", ".mypy_cache/", ".idea/", ".vscode/", ".env"):
             self.assertIn(needle, ignored)
 
+    def test_release_archives_leave_out_the_large_media(self):
+        # the no-git installer downloads the repository archive; the showcase videos are 50 MB of it
+        self.assertIn("media/ export-ignore", (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines())
+
     def test_dependabot_watches_actions_and_pip(self):
         text = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
         for eco in ("github-actions", "pip"):
