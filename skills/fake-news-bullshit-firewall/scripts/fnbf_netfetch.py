@@ -232,7 +232,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     current = nxt
                     continue
                 raw = b"" if method == "HEAD" else resp.read(max_bytes + 1)
-            except Refused:
+            except FetchError:                    # Refused (guard, downgrade) must stay what it is, not become "reading"
                 raise
             except socket.timeout:
                 raise FetchError(f"timeout reading {host}", "TIMEOUT") from None

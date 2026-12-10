@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 REACH = Path(__file__).resolve().parent / "reach"
-MIN_PASSED = 680           # 686 at the time of writing; a drop below this means tests were deselected or lost
+MIN_PASSED = 690           # 700 at the time of writing; a drop below this means tests were deselected or lost
 
 
 class ReachSuiteRunsUnderPytest(unittest.TestCase):
