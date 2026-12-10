@@ -1496,6 +1496,28 @@ class CatchRateScript(unittest.TestCase):
         self.assertIn("Generated mutants of the supported sentences", p.stdout)
         self.assertNotIn("Traceback", p.stderr)
 
+    def test_the_numbers_printed_in_the_readme_and_the_research_page_are_the_scripts(self):
+        import catch_rate
+        s = catch_rate.score(FX)
+        fr = s["false_or_unsupported_rows"].values()
+        rows, caught, single = (sum(d[k] for d in fr) for k in ("rows", "caught", "demoted"))
+        passed = sum(d["passed"] for d in fr)
+        gen = s["generated_mutants"].values()
+        grows, gcaught, gsingle = (sum(d[k] for d in gen) for k in ("rows", "caught", "demoted"))
+        good = s["supported_rows"]["total"]
+        one = sum(d["rows"] for d in s["one_origin_rows"].values())
+        root = HERE.parent
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        page = (root / "docs" / "research.md").read_text(encoding="utf-8")
+        self.assertIn(f"({s['pages']} fictional pages)", readme)
+        self.assertIn(f"{s['pages']} fictional pages, {s['rows']} hand-written sentences, {grows} generated mutants", page)
+        self.assertIn(f"| {rows} | {caught} ({round(100 * caught / rows)}%) | {passed} (known limits), {single} flagged single-source |", readme)
+        self.assertIn(f"| {grows} | {gcaught} ({round(100 * gcaught / grows)}%) | 0, {gsingle} flagged single-source |", readme)
+        self.assertIn(f"| {good} | {good} kept, 0 false alarms |", readme)
+        self.assertIn(f"| {one} | flagged single-source: {one} |", readme)
+        self.assertIn(f"| {s['rows']} | {s['exact_label_and_gate_matches']} as expected |", page)
+        self.assertIn(f"| {rows} | {caught} ({round(100 * caught / rows)}%) | {single} | {passed} (the known limits) |", page)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
