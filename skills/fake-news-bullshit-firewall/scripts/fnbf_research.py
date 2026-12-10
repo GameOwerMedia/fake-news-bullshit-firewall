@@ -1455,7 +1455,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--raw", action="store_true", help="print only the block, not JSON")
     p = sub.add_parser("evidence", help="add evidence items (JSON list); spans are checked verbatim at once")
     run_arg(p)
-    p.add_argument("--items", required=True, help='[{"source":"S1","claim":"..","span":"..","subq":"Q1"}]')
+    p.add_argument("--items", required=True, help='path to a JSON file with [{"source":"S1","claim":"..","span":"..","subq":"Q1"}]')
     p = sub.add_parser("gaps", help="per sub-question coverage and what is missing")
     run_arg(p)
     p = sub.add_parser("stop", help="evaluate the stop conditions and record the reason")

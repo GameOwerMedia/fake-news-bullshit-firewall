@@ -10,7 +10,7 @@ Offline tools that give an agent the mechanical parts of a fact check.
                                unless allow_single_family is true, and then labels the result "single-family check, lower confidence"
   research_init / research_plan / research_results / research_fetch / research_read / research_evidence /
   research_gaps / research_status / research_next_round   the research steps on a run folder (fnbf_deep.py)
-  gate_check(run, report, strict?)   the answer gate on a note or answer written with [S#:e#] ids
+  gate_check(run, report, strict?, strict_untagged?)   the answer gate on a note or answer written with [S#:e#] ids
   read_public(reader, args)          the public readers (web, feed, github, wikipedia, wikidata, ...)
 NOT exposed over MCP, on purpose: the account (username) check, the opt-in third-party reader flag and any tool or
 file path as an argument. Runs are named by an id the server hands out; the server never takes a folder from the caller.
@@ -138,8 +138,9 @@ TOOLS = (
      {"type": "object", "properties": {"run": {"type": "string"}}, "required": ["run"]}),
     ("research_next_round", "Close the round and open the next, unless a stop condition fires.", research_next_round,
      {"type": "object", "properties": {"run": {"type": "string"}}, "required": ["run"]}),
-    ("gate_check", "Answer gate: check a note or answer written with [S#:e#] citations against the run; unsupported sentences are marked, or removed with strict=true. Entailment is not checked unless judges are used.",
-     gate_check, {"type": "object", "properties": {"run": {"type": "string"}, "report": {"type": "string"}, "strict": {"type": "boolean"}, "lang": {"type": "string", "enum": ["auto", "en", "pl"]}}, "required": ["run", "report"]}),
+    ("gate_check", "Answer gate: check a note or answer written with [S#:e#] citations against the run; unsupported sentences are marked, or removed with strict=true. A sentence with no citation, number, date, name or tag is not checked: the header counts it (unchecked_untagged), and strict_untagged=true requires a citation or a tag on every sentence. Entailment is not checked unless judges are used.",
+     gate_check, {"type": "object", "properties": {"run": {"type": "string"}, "report": {"type": "string"}, "strict": {"type": "boolean"}, "lang": {"type": "string", "enum": ["auto", "en", "pl"]},
+                                                  "strict_untagged": {"type": "boolean", "default": False}}, "required": ["run", "report"]}),
     ("read_public", "Read one public source through the guarded fetcher (reader: " + ", ".join(sorted(fnbf_deep.READERS)) + ").",
      read_public, {"type": "object", "properties": {"reader": {"type": "string", "enum": sorted(fnbf_deep.READERS)}, "args": {"type": "array", "items": {"type": "string"}}}, "required": ["reader", "args"]}),
 )

@@ -246,7 +246,8 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
     support are marked UNSUPPORTED, or removed with strict=True; the removed text is kept in answer_gate for audit."""
     mode = "remove" if strict else "mark"
     new = json.loads(json.dumps(report))
-    total = {"sentences": 0, "factual": 0, "labels": {k: 0 for k in fnbf_gate.LABELS}, "first_failing_gate": {g: 0 for g in fnbf_gate.GATES},
+    total = {"sentences": 0, "factual": 0, "labels": {k: 0 for k in fnbf_gate.LABELS}, "unchecked_untagged": 0,
+             "first_failing_gate": {g: 0 for g in fnbf_gate.GATES},
              "any_failing_gate": {g: 0 for g in fnbf_gate.GATES}, "removed": 0, "marked": 0,
              "entailment_eligible": 0, "entailment_answered": 0}
     per_claim, cited, surviving, not_gated = {}, set(), set(), []
@@ -265,7 +266,7 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
         vs = {k.split(".", 1)[1]: v for k, v in (verdicts or {}).items() if k.startswith(cid + ".")} or None
         out = fnbf_gate.run_gate(store, text, mode, strict_untagged, fresh_policy, min_overlap, lang, vs, entailment_hook, crossexam_hooks)
         h = header = out["header"]
-        for k in ("sentences", "factual", "removed", "marked"):
+        for k in ("sentences", "factual", "removed", "marked", "unchecked_untagged"):
             total[k] += h[k]
         total["entailment_eligible"] += h.get("entailment_eligible") or 0
         total["entailment_answered"] += h.get("entailment_answered") or 0
@@ -281,7 +282,8 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
                 surviving.update(r.get("subqs", []))
         gated = _body_only(out["gated_report"], out["header"])
         dropped = [r["text"].strip() for r in out["sentences"] if r["label"] == "UNSUPPORTED"]
-        per_claim[cid] = {"labels": {k: v for k, v in h["labels"].items() if v}, "unsupported": dropped}
+        per_claim[cid] = {"labels": {k: v for k, v in h["labels"].items() if v}, "unchecked_untagged": h["unchecked_untagged"],
+                          "unsupported": dropped}
         if gated != text.strip():
             c["rationale_ungated"] = text
             c["rationale"] = gated
@@ -329,7 +331,10 @@ def gate_main(argv=None, *, out=None) -> int:
     g.add_argument("--report-json", help="an FNBF report.json: the rationale of every claim is gated")
     g.add_argument("--report", help="Markdown or text with [S#:e#] citation ids")
     p.add_argument("--strict", action="store_true", help="remove the sentences that fail (default: mark them UNSUPPORTED)")
-    p.add_argument("--strict-untagged", action="store_true")
+    p.add_argument("--strict-untagged", action="store_true",
+                   help="require a citation or a tag on every declarative sentence: an untagged sentence with no number, date, name or "
+                        "citation is UNSUPPORTED at G2 instead of NON-FACTUAL and not checked (default: it stays NON-FACTUAL and the "
+                        "header counts it as not checked)")
     p.add_argument("--fresh-policy", choices=["label", "fail"], default="label")
     p.add_argument("--min-overlap", type=float, default=fnbf_gate.MIN_OVERLAP)
     p.add_argument("--lang", choices=["auto", "en", "pl"], default="auto")
@@ -536,10 +541,11 @@ def mcp_research_next_round(run: str) -> dict:
     return _engine(run, ["next-round"])
 
 
-def mcp_gate_check(run: str, report: str, strict: bool = False, lang: str = "auto") -> dict:
+def mcp_gate_check(run: str, report: str, strict: bool = False, lang: str = "auto", strict_untagged: bool = False) -> dict:
     try:
         store = RunStore.open(run_by_id(run))
-        res = fnbf_gate.run_gate(store, report, "remove" if strict else "mark", lang=lang if lang in ("auto", "en", "pl") else "auto")
+        res = fnbf_gate.run_gate(store, report, "remove" if strict else "mark", bool(strict_untagged),
+                                 lang=lang if lang in ("auto", "en", "pl") else "auto")
     except (DeepError, fnbf_gate.GateError, StoreError) as exc:
         return {"error": str(exc)}
     return res
