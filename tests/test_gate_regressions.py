@@ -411,6 +411,86 @@ class GateAndStoreRegressions(unittest.TestCase):
             self.assertIn("Acme revenue was $10 million in 2024.", span_blk)
 
 
+class RobotsPolicyTests(unittest.TestCase):
+    """`research fetch` follows the same robots.txt policy as `check` (token FNBF, else *)."""
+
+    PAGE = "<html><head><title>Page</title></head><body><p>" + PAD * 3 + "</p></body></html>"
+
+    def _engine(self, robots, ignore=False):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            if url.endswith("/robots.txt"):
+                if isinstance(robots, BaseException):
+                    raise robots
+                status, body = robots
+                return {"status": status, "headers": {"content-type": "text/plain"}, "body": body, "url": url}
+            return {"status": 200, "headers": {"content-type": "text/html"}, "body": self.PAGE.encode(), "url": url}
+        tmp = tempfile.TemporaryDirectory(prefix="robots-")
+        st = cs.RunStore.create(Path(tmp.name) / "run", "Q?", window={"from": "2024-01-01"})
+        st.set_plan({"subquestions": [{"id": "Q1", "question": "Test?", "needs_primary": True}]})
+        return tmp, st, cr.Engine(st, http_get=get, ignore_robots=ignore), calls
+
+    def test_disallowed_path_is_not_fetched(self):
+        tmp, st, eng, calls = self._engine((200, b"User-agent: *\nDisallow: /private/\n"))
+        with tmp:
+            res = eng.fetch("https://news.example/private/story")
+            self.assertIn("DISALLOWED_BY_ROBOTS", res["refused"])
+            self.assertEqual(calls, ["https://news.example/robots.txt"])      # the page itself was never requested
+            self.assertIn("source", eng.fetch("https://news.example/public/story"))
+
+    def test_the_fnbf_token_wins_over_star(self):
+        tmp, st, eng, calls = self._engine((200, b"User-agent: *\nDisallow: /\n\nUser-agent: FNBF\nAllow: /\n"))
+        with tmp:
+            self.assertIn("source", eng.fetch("https://news.example/a"))
+        tmp, st, eng, calls = self._engine((200, b"User-agent: FNBF\nDisallow: /\n"))
+        with tmp:
+            self.assertIn("DISALLOWED_BY_ROBOTS", eng.fetch("https://news.example/a")["refused"])
+
+    def test_4xx_means_no_rules_and_5xx_or_no_answer_leaves_it_to_the_page(self):
+        for robots in ((404, b""), (403, b"nope"), (503, b""), cr.FetchError("timeout")):
+            tmp, st, eng, calls = self._engine(robots)
+            with tmp:
+                res = eng.fetch("https://news.example/a")
+                self.assertIn("source", res, msg=str(robots))
+                if not (isinstance(robots, tuple) and robots[0] < 500):
+                    self.assertIn("page fetch decides", res.get("robots_note", ""), msg=str(robots))   # said in the result
+                else:
+                    self.assertNotIn("robots_note", res)
+        tmp, st, eng, calls = self._engine((404, b""), ignore=True)
+        with tmp:
+            self.assertIn("not consulted", eng.fetch("https://news.example/a")["robots_note"])
+
+    def test_a_guard_refusal_at_the_robots_step_refuses_the_whole_fetch(self):
+        tmp, st, eng, calls = self._engine(cr.FetchRefused("address refused"))
+        with tmp:
+            res = eng.fetch("https://news.example/a")
+            self.assertIn("robots.txt step", res["refused"])
+            self.assertEqual(calls, ["https://news.example/robots.txt"])
+
+    def test_one_robots_request_per_origin_and_the_opt_out_asks_none(self):
+        tmp, st, eng, calls = self._engine((404, b""))
+        with tmp:
+            eng.fetch("https://news.example/a")
+            eng.fetch("https://news.example/b")
+            self.assertEqual(sum(c.endswith("/robots.txt") for c in calls), 1)
+        tmp, st, eng, calls = self._engine((200, b"User-agent: *\nDisallow: /\n"), ignore=True)
+        with tmp:
+            self.assertIn("source", eng.fetch("https://news.example/a"))
+            self.assertFalse(any(c.endswith("/robots.txt") for c in calls))
+
+    def test_cli_has_the_opt_out_and_the_mcp_wrapper_does_not(self):
+        import fnbf_deep
+        import inspect
+        self.assertNotIn("ignore", inspect.getsource(fnbf_deep.mcp_research_fetch).lower())
+        buf, err = io.StringIO(), io.StringIO()
+        from contextlib import redirect_stderr
+        with redirect_stdout(buf), redirect_stderr(err):
+            self.assertEqual(cr.main(["fetch", "--help"]), 0)
+        self.assertIn("--ignore-robots", buf.getvalue())
+
+
 class FormatCharacterInNames(unittest.TestCase):
     """A zero-width or other format character inside a proper name is normalised away (the name then matches as written)
     or the sentence is rejected; it never lets a different name through and never hides a name from the check."""

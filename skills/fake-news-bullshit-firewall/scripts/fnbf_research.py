@@ -63,6 +63,8 @@ from fnbf_store import MAX_RAW_BYTES, MAX_SPAN_CHARS, MAX_TEXT_CHARS, RunStore, 
 ENV_SEARXNG = "FNBF_SEARXNG_URL"
 ENV_SEARXNG_LOCALHOST = "FNBF_SEARXNG_ALLOW_LOCALHOST"
 UA = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
+ROBOTS_AGENT = "FNBF"                       # the same token and policy as fnbf_fetch (the `check` command)
+ROBOTS_MAX = 500_000
 MIN_TEXT_CHARS = 120
 MIN_SPAN_CHARS = 15
 MINHASH_K = 64
@@ -900,11 +902,13 @@ class Engine:
     """A run plus the two injected callables. Methods raise ResearchError / BudgetExceeded / StoreError
     with messages meant for the user; the command line turns them into clean one-line errors."""
 
-    def __init__(self, store: RunStore, http_get=None, search=None, clock=time.time):
+    def __init__(self, store: RunStore, http_get=None, search=None, clock=time.time, ignore_robots: bool = False):
         self.store = store
         self.http_get = http_get
         self.search = search
         self.clock = clock
+        self.ignore_robots = bool(ignore_robots)      # an opt-in per run, never a default; the MCP server does not offer it
+        self._robots: dict[str, tuple] = {}           # origin -> (RobotFileParser or None, note)
 
     # ---- budgets and stop
     def _budget_check(self, kind: str) -> dict:
@@ -1006,6 +1010,35 @@ class Engine:
             raise ResearchError(f"unknown sub-question {subq!r}: write the plan first")
 
     # ---- fetch
+    def _robots_allows(self, url: str) -> tuple[bool, str]:
+        """(allowed, note) with the policy of `check` (fnbf_fetch.robots_check): a 2xx answer applies the rules for the
+        token FNBF (else *); a 4xx answer means no rules; a 5xx answer or no answer leaves the decision to the page
+        fetch (noted); a refusal by the address guard is not "no answer" and propagates as FetchRefused. One robots.txt
+        request per origin and run."""
+        p = urllib.parse.urlsplit(url)
+        origin = f"{p.scheme}://{p.netloc}"
+        if origin not in self._robots:
+            robots_url = origin + "/robots.txt"
+            try:
+                resp = _coerce_response(self.http_get(robots_url), robots_url)
+            except (FetchRefused, ResearchError):
+                raise
+            except Exception as exc:  # noqa: BLE001 - unreachable robots.txt: the page fetch decides, and it is noted
+                self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}); the page fetch decides")
+            else:
+                if 200 <= resp.status < 300:
+                    rp = urllib.robotparser.RobotFileParser()
+                    rp.parse(decode_body(resp.body[:ROBOTS_MAX], resp.headers.get("content-type", "")).splitlines())
+                    self._robots[origin] = (rp, "")
+                elif 400 <= resp.status < 500:
+                    self._robots[origin] = (None, "")
+                else:
+                    self._robots[origin] = (None, f"robots.txt answered HTTP {resp.status}; the page fetch decides")
+        rp, note = self._robots[origin]
+        if rp is not None and not rp.can_fetch(ROBOTS_AGENT, url):
+            return False, "robots.txt disallows this path for FNBF"
+        return True, note
+
     def fetch(self, url: str, subq: str | None = None, kind: str = "") -> dict:
         """Fetch one URL through http_get, extract, scan, store. Returns {"source": "S3", ...} or
         {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice."""
@@ -1019,6 +1052,17 @@ class Engine:
         for sid in self.store.source_ids():
             if self.store.source_meta(sid).get("canonical_url") == canon:
                 return {"source": sid, "duplicate": True}
+        rnote = "robots.txt was not consulted (--ignore-robots, opt-in)" if self.ignore_robots else ""
+        if not self.ignore_robots:
+            try:
+                allowed, rnote = self._robots_allows(url)
+            except FetchRefused as exc:
+                self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"robots.txt step: {str(exc)[:160]}"})
+                return {"refused": f"robots.txt step: {str(exc)[:160]}", "url": url}
+            if not allowed:
+                self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": "DISALLOWED_BY_ROBOTS: " + rnote})
+                return {"refused": "DISALLOWED_BY_ROBOTS: " + rnote + "; nothing was fetched (give the text with add-text, "
+                                   "or rerun with --ignore-robots only if the publisher has allowed it)", "url": url}
         m = self._budget_check("fetch")
         m["counters"]["fetches"] += 1
         self.store.save_meta(m)
@@ -1055,7 +1099,10 @@ class Engine:
         if len(ex["text"]) < MIN_TEXT_CHARS:
             self.store.log_fetch({"url": url[:300], "outcome": "failed", "reason": "almost no readable text"})
             return {"failed": "almost no readable text (script-rendered, blocked or empty page)", "url": url}
-        return self._store_page(url, resp, ex, subq, kind, origin="engine-fetch", seconds=time.monotonic() - t0)
+        res = self._store_page(url, resp, ex, subq, kind, origin="engine-fetch", seconds=time.monotonic() - t0)
+        if rnote and isinstance(res, dict):
+            res["robots_note"] = rnote
+        return res
 
     def add_text(self, url: str, text: str, title: str = "", published: str = "", kind: str = "",
                  subq: str | None = None) -> dict:
@@ -1371,6 +1418,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--subq")
     p.add_argument("--kind", choices=["primary", "secondary"], default="")
+    p.add_argument("--ignore-robots", action="store_true",
+                   help="opt-in for this call: do not consult robots.txt (default: respected, as in `check`)")
     p = sub.add_parser("add-text", help="store text the host agent obtained itself (marked agent-supplied)")
     run_arg(p)
     p.add_argument("--url", required=True)
@@ -1438,7 +1487,7 @@ def _dispatch(a, http_get, search, clock) -> int:
         _emit({"run": str(st.root), "budgets": st.meta()["budgets"], "window": window})
         return 0
     st = RunStore.open(a.run)
-    eng = Engine(st, http_get=http_get, search=search, clock=clock)
+    eng = Engine(st, http_get=http_get, search=search, clock=clock, ignore_robots=bool(getattr(a, "ignore_robots", False)))
     if a.cmd == "plan":
         _emit(st.set_plan(_load_json_arg(a.plan)))
     elif a.cmd == "search":

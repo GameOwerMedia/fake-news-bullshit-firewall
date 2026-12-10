@@ -36,6 +36,8 @@ def fake_http_get(manifest: list[dict]):
     pages = {m["url"]: (FIX / "pages" / f"{m['slug']}.html").read_bytes() for m in manifest}
 
     def get(url):
+        if url.endswith("/robots.txt"):                  # the fixture sites publish no robots rules
+            return {"status": 404, "headers": {"Content-Type": "text/plain"}, "body": b"", "url": url}
         if url not in pages:
             raise fnbf_research.FetchRefused("not in the offline fixture set")
         return {"status": 200, "headers": {"Content-Type": "text/html; charset=utf-8"}, "body": pages[url], "url": url}
