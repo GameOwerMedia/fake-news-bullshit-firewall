@@ -353,6 +353,31 @@ def cmd_attribution(a) -> int:
     return 0
 
 
+def _rest(a) -> list:
+    rest = list(a.rest or [])
+    return rest[1:] if rest[:1] == ["--"] else rest
+
+
+def cmd_research(a) -> int:
+    import fnbf_deep
+    return fnbf_deep.research_main(_rest(a))
+
+
+def cmd_gate(a) -> int:
+    import fnbf_deep
+    return fnbf_deep.gate_main(_rest(a))
+
+
+def cmd_handle(a) -> int:
+    import fnbf_deep
+    return fnbf_deep.handle_main(_rest(a))
+
+
+def cmd_read(a) -> int:
+    import fnbf_deep
+    return fnbf_deep.read_main(_rest(a))
+
+
 def cmd_mcp(_a) -> int:
     import fnbf_mcp
     fnbf_mcp.serve()
@@ -415,6 +440,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("attribution", help="opt-in: check ONE public account of a public figure or organisation (maigret)")
     p.add_argument("tool", choices=("maigret", "osinthunter")); p.add_argument("username")
     p.add_argument("--opt-in", action="store_true", dest="opt_in"); p.add_argument("--subject"); p.set_defaults(fn=cmd_attribution)
+    for name, fn, text in (
+            ("research", cmd_research, "deep research on a run folder: init | from-report | plan | results | search | fetch | read | evidence | attach | gaps | next-round | stop | status (docs/research.md)"),
+            ("gate", cmd_gate, "answer gate: check a finished report against a run folder (--strict removes failing sentences) | judge-pack"),
+            ("handle", cmd_handle, "opt-in, ONE name, on request only: does an account with this exact name exist on a named public site (docs/handles.md)"),
+            ("read", cmd_read, "public readers (web, feed, github, wikipedia, wikidata, hackernews, bluesky, mastodon, doi, archive, youtube) in one envelope (docs/readers.md)")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("rest", nargs=argparse.REMAINDER, help="the arguments of the command; `fnbf.py %s --help` lists them" % name)
+        p.set_defaults(fn=fn)
     sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
     a = ap.parse_args(argv)
     try:

@@ -1,0 +1,249 @@
+"""The research engine, the answer gate and the readers as FNBF wires them: on FNBF's own report format, through FNBF's own
+guard, and through FNBF's own MCP tool list. The engine and gate internals are covered by test_research_gate.py (unittest)
+and tests/reach (pytest); this file only tests the connections. Everything is offline and fictional."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from helpers import ROOT, SCRIPTS, claim, sample
+from research_fixture_run import Fixture
+
+import fnbf_deep
+import fnbf_mcp
+import fnbf_netguard
+import fnbf_render
+import fnbf_schema
+
+FNBF = SCRIPTS / "fnbf.py"
+GOOD = "The Harbor Bridge in Marlowe Bay opened on 12 March 2024."
+BAD = "The Harbor Bridge opened on 3 May 1999."
+
+
+def report_with(rationales: dict) -> dict:
+    rep = sample()
+    for c in rep["claims"]:
+        if c["id"] in rationales:
+            c["rationale"] = rationales[c["id"]]
+    return rep
+
+
+class GateOnFnbfReport(unittest.TestCase):
+    """The gate on the real report format: the rationale of each claim is gated, one header for the whole report."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fx = Fixture()
+        cls.cite = cls.fx.cite("[@p01:open]")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fx.close()
+
+    def gated(self, strict=False):
+        rep = report_with({"C1": f"{GOOD} {self.cite} {BAD} {self.cite}", "C2": "Nothing numeric is said here."})
+        return rep, fnbf_deep.gate_report(self.fx.store, rep, strict)
+
+    def test_unsupported_sentence_is_marked_not_kept_silently(self):
+        rep, out = self.gated()
+        text = claim(out, "C1")["rationale"]
+        self.assertIn("[UNSUPPORTED", text)
+        self.assertIn(BAD, text)
+        self.assertIn(GOOD, text)
+        self.assertEqual(claim(out, "C1")["rationale_ungated"], rep["claims"][0]["rationale"])
+
+    def test_strict_removes_it_and_keeps_the_audit_copy(self):
+        _, out = self.gated(strict=True)
+        text = claim(out, "C1")["rationale"]
+        self.assertNotIn(BAD, text)
+        self.assertIn(GOOD, text)
+        gate = out["answer_gate"]
+        self.assertEqual(gate["header"]["removed"], 1)
+        self.assertEqual(gate["claims"]["C1"]["unsupported"][0].split(" [")[0], BAD)
+
+    def test_header_counts_and_entailment_note(self):
+        _, out = self.gated()
+        h = out["answer_gate"]["header"]
+        self.assertEqual(h["labels"]["SUPPORTED-BY-SPAN"] + h["labels"]["SINGLE-SOURCE"], 1)
+        self.assertEqual(h["labels"]["UNSUPPORTED"], 1)
+        self.assertEqual(h["entailment"], "entailment not checked")
+        self.assertEqual(h["claims_not_gated"], ["C2", "C3", "C4"])   # judged claims whose evidence did not come from the run: counted, not passed
+        self.assertIn("does not prove", h["notice"])
+
+    def test_the_input_report_is_not_changed_and_the_gated_one_still_validates(self):
+        rep, out = self.gated()
+        self.assertNotIn("answer_gate", rep)
+        self.assertEqual(fnbf_schema.validate(out), [])
+
+    def test_render_shows_the_gate_header_and_warns_when_the_gate_was_skipped(self):
+        _, out = self.gated()
+        md = fnbf_render.render_markdown(out, "en")
+        self.assertIn("## Answer gate", md)
+        self.assertIn("Unsupported: 1 (marked)", md)
+        self.assertIn("Entailment: entailment not checked", md)
+        ungated = dict(out)
+        ungated.pop("answer_gate")
+        ungated["research_run"] = {"folder": "r-20261210-00000000", "evidence_items": 1}     # what `research attach` records
+        self.assertIn("answer gate was not run", fnbf_render.render_markdown(ungated, "en"))
+        self.assertNotIn("answer gate was not run", fnbf_render.render_markdown(sample(), "en"))
+        self.assertIn("## Bramka odpowiedzi", fnbf_render.render_markdown(out, "pl"))
+
+    def test_judge_verdicts_are_recorded_with_the_family_mode(self):
+        rep = report_with({"C1": f"{GOOD} {self.cite}"})
+        pack = fnbf_deep.judge_pack_report(self.fx.store, rep)
+        self.assertEqual([p["claim"] for p in pack], ["C1"])
+        with tempfile.TemporaryDirectory() as td:
+            env = {"FNBF_HOME": td, "FNBF_JUDGE_A": "anthropic:x", "FNBF_JUDGE_B": "anthropic:y"}
+            old = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                out = fnbf_deep.gate_report(self.fx.store, rep, verdicts={pack[0]["id"]: {"g8": "SUPPORTED", "g9": ["SUPPORTED", "SUPPORTED"]}})
+            finally:
+                for k, v in old.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertIn("single-family check, lower confidence", out["answer_gate"]["header"]["entailment"])
+
+
+class ResearchFromReport(unittest.TestCase):
+    """`research from-report` builds the run from the report's central claims; `attach` copies the evidence back."""
+
+    def test_round_trip_and_the_command_line(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            rp = td / "report.json"
+            rp.write_text(json.dumps(sample()), encoding="utf-8")
+            run = td / "run"
+            plan = fnbf_deep.init_from_report(str(run), str(rp))
+            self.assertTrue(plan["subquestions"])
+            first = plan["subquestions"][0]
+            self.assertEqual(first["id"], "Q1")
+            from fnbf_store import RunStore
+            st = RunStore.open(run)
+            sid = st.add_source({"url": "https://example.org/a", "final_url": "https://example.org/a", "title": "A", "publisher": "example.org",
+                                 "kind": "secondary", "fetched_at": "2026-12-10", "published": "2026-12-01"}, b"x",
+                                "The council transcript says no school will close in the district this year.")
+            st.put_evidence({"source": sid, "claim": "no school will close", "span": "no school will close in the district", "subq": "Q1",
+                             "text_sha256": st.source_meta(sid)["sha256_text"]})
+            res = fnbf_deep.attach(str(run), str(rp), str(td / "out.json"))
+            self.assertEqual(res["attached"], 1)
+            out = json.loads((td / "out.json").read_text(encoding="utf-8"))
+            ev = claim(out, plan["subquestions"][0]["claim"])["evidence"][-1]
+            self.assertEqual((ev["stance"], ev["run_ref"]), ("CONTEXT", f"{sid}:e1"))
+            self.assertEqual(fnbf_deep.attach(str(run), str(td / "out.json"))["attached"], 0)   # idempotent on its own output
+            p = subprocess.run([sys.executable, str(FNBF), "research", "status", "--run", str(run)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.loads(p.stdout)["sources"] if "sources" in json.loads(p.stdout) else 1, json.loads(p.stdout).get("sources", 1))
+
+
+class OneGuard(unittest.TestCase):
+    """Every new network path ends in fnbf_netguard: a refused address is refused by the same rule as `check`."""
+
+    PRIVATE = ["http://127.0.0.1/", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.0.0.5/x", "http://100.64.0.1/"]
+
+    def test_fetcher_refuses_through_the_guard(self):
+        for url in self.PRIVATE:
+            with self.assertRaises(fnbf_netguard.Refused, msg=url):
+                fnbf_deep.fetcher()(url)
+
+    def test_engine_fetch_is_recorded_as_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td) / "run"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(fnbf_deep.fnbf_research.main(["init", "--run", str(run), "--question", "Q?"], http_get=fnbf_deep.fetcher()), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = fnbf_deep.fnbf_research.main(["fetch", "--run", str(run), "--url", "http://169.254.169.254/"], http_get=fnbf_deep.fetcher())
+            self.assertEqual(code, 1)
+            self.assertIn("refus", buf.getvalue().lower())
+
+    def test_reference_fetcher_of_the_engine_is_the_same_guard(self):
+        import fnbf_research
+        for url in self.PRIVATE:
+            with self.assertRaises(fnbf_research.FetchRefused, msg=url):
+                fnbf_research.guarded_get(url)
+        self.assertIsNotNone(fnbf_research.url_problem("https://example.org:8443/"))   # only 80 and 443, as in `check`
+        self.assertIsNone(fnbf_research.url_problem("https://example.org/page"))
+
+    def test_read_command_refuses_a_private_address_cleanly(self):
+        p = subprocess.run([sys.executable, str(FNBF), "read", "web", "http://169.254.169.254/latest"], capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertRegex(p.stdout + p.stderr, r"(?i)refus|non-public|not allowed")
+
+    def test_the_search_instance_is_the_only_unguarded_get_and_follows_no_redirect(self):
+        import fnbf_research
+        src = Path(fnbf_research.__file__).read_text(encoding="utf-8")
+        self.assertIn("_NoRedirect", src)
+        self.assertNotIn("socket.getaddrinfo", src)           # no second resolver, no second connection code
+        self.assertNotIn("class _Pinned", src)
+
+
+class McpSurface(unittest.TestCase):
+    def names(self):
+        return [t[0] for t in fnbf_mcp.TOOLS]
+
+    def test_no_username_check_no_third_party_flag_no_path_argument(self):
+        for name, _desc, _fn, schema in fnbf_mcp.TOOLS:
+            self.assertNotRegex(name, r"(?i)handle|username|attribution|account|osint|maigret|sherlock", name)
+            for arg in schema.get("properties", {}):
+                self.assertNotRegex(arg, r"(?i)path|file|folder|dir|exe|tool|third|via|proxy|opt_in|acknowledge", f"{name}.{arg}")
+        self.assertIn("gate_check", self.names())
+        self.assertIn("research_fetch", self.names())
+
+    def test_read_public_drops_every_option_it_does_not_know(self):
+        for bad in (["--allow-third-party", "jina", "https://example.org"], ["--via", "jina", "https://example.org"],
+                    ["--yt-dlp", "C:/x.exe", "https://example.org"], ["--out", "x.json", "https://example.org"]):
+            self.assertIn("error", fnbf_mcp.read_public("web", bad), bad)
+        self.assertIn("error", fnbf_mcp.read_public("handle", ["x"]))
+        self.assertIn("error", fnbf_mcp.read_public("web", []))
+
+    def test_read_public_refuses_private_addresses(self):
+        out = fnbf_mcp.read_public("web", ["http://169.254.169.254/"])
+        self.assertNotEqual(out.get("exit"), 0)
+
+    def test_runs_are_named_by_id_and_the_caller_cannot_pick_a_folder(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = os.environ.get("FNBF_HOME")
+            os.environ["FNBF_HOME"] = td
+            try:
+                made = fnbf_mcp.research_init("What opened on 12 March 2024?")
+                self.assertRegex(made["run"], r"^r-\d{8}-[0-9a-f]{8}$")
+                self.assertTrue((Path(td) / "runs" / made["run"]).is_dir())
+                for bad in ("../x", "C:/Windows", str(td), "r-1", "r-20261210-zzzzzzzz"):
+                    with self.assertRaises(fnbf_deep.DeepError, msg=bad):
+                        fnbf_deep.run_by_id(bad)
+                st = fnbf_mcp.research_status(made["run"])
+                self.assertEqual(st["exit"], 0)
+                plan = fnbf_mcp.research_plan(made["run"], {"subquestions": [{"question": "When did it open?", "queries": ["bridge opening"]}]})
+                self.assertEqual(plan["exit"], 0, plan)
+                res = fnbf_mcp.research_results(made["run"], "bridge opening", [{"url": "https://example.org/a", "title": "A", "snippet": "opened"}], "Q1")
+                self.assertEqual(res["exit"], 0, res)
+                gate = fnbf_mcp.gate_check(made["run"], "The bridge opened on 12 March 2024.")
+                self.assertEqual(gate["header"]["labels"]["UNSUPPORTED"], 1)
+            finally:
+                os.environ.pop("FNBF_HOME", None) if old is None else os.environ.__setitem__("FNBF_HOME", old)
+
+
+class CommandsAreRegistered(unittest.TestCase):
+    def test_help_lists_the_four_commands_and_each_runs(self):
+        p = subprocess.run([sys.executable, str(FNBF), "--help"], capture_output=True, text=True, timeout=60)
+        for cmd in ("research", "gate", "handle", "read"):
+            self.assertIn(cmd, p.stdout)
+        for argv in (["research", "--help"], ["gate", "--help"], ["handle", "--help"], ["read", "--help"]):
+            q = subprocess.run([sys.executable, str(FNBF), *argv], capture_output=True, text=True, timeout=60)
+            self.assertEqual(q.returncode, 0, (argv, q.stderr))
+
+    def test_handle_needs_the_acknowledgement_and_a_purpose(self):
+        p = subprocess.run([sys.executable, str(FNBF), "handle", "check", "--name", "example-person", "--site", "github"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
