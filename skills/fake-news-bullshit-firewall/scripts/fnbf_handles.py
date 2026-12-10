@@ -955,9 +955,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="check one name on the named sites (needs --acknowledge-opt-in)")
-    c.add_argument("--name", required=True, help="the one exact account name (no lists, wildcards, e-mail addresses or files)")
+    c.add_argument("--name", required=True, action="append", help="the one exact account name (no lists, wildcards, e-mail addresses or files)")
     c.add_argument("--site", action="append", required=True, metavar="ID", help="site id; repeat for up to %d sites; see 'sites'" % MAX_SITES_PER_RUN)
-    c.add_argument("--purpose", required=True, help="the public claim this check is meant to verify (stored only in the report)")
+    c.add_argument("--purpose", required=True, action="append", help="the public claim this check is meant to verify (stored only in the report)")
     c.add_argument("--acknowledge-opt-in", action="store_true", help="confirm that the user asked for this one-name check")
     c.add_argument("--format", choices=("json", "text"), default="json")
     s = sub.add_parser("sites", help="list the sites in the pinned rule file (offline)")
@@ -990,6 +990,12 @@ def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=No
                 for w in rep["warnings"]:
                     print(f"warn {w['code']}: {w['action']}", file=stdout)
             return 0 if rep["ok"] else 1
+        if args.cmd == "check":                # a plain store action would keep the last of a repeated flag and check only that one
+            if len(args.name) != 1:
+                raise GuardrailRefusal("BAD_NAME", "one name per call: --name was given more than once")
+            if len(args.purpose) != 1:
+                raise GuardrailRefusal("PURPOSE_REFUSED", "one purpose per call: --purpose was given more than once")
+            args.name, args.purpose = args.name[0], args.purpose[0]
         rl = rules or load_rules()
         if args.cmd == "sites":
             rows = _sites_table(rl)

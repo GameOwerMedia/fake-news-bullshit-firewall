@@ -752,6 +752,17 @@ def test_cli_refusals_exit_2_with_a_clean_message():
     assert code == 2 and "UNKNOWN_SITE" in err
 
 
+def test_cli_refuses_a_repeated_name_or_purpose_before_any_request():
+    ack = ["--site", "github", "--acknowledge-opt-in"]
+    for argv, code_word in ((["check", "--name", "github", "--name", "gitlab", "--purpose", PURPOSE] + ack, "BAD_NAME"),
+                            (["check", "--name", "fixtureowl", "--name", "fixtureowl", "--purpose", PURPOSE] + ack, "BAD_NAME"),
+                            (["check", "--name", "fixtureowl", "--purpose", PURPOSE, "--purpose", PURPOSE + " again"] + ack, "PURPOSE_REFUSED")):
+        net = FakeNet()
+        code, out, err = cli(argv, net)
+        assert code == 2 and out == "" and code_word in err and "Traceback" not in err, argv
+        assert net.urls() == [], "nothing was requested"
+
+
 @pytest.mark.parametrize("flag", [["--proxy", "socks5://x"], ["--tor"], ["--user-agent", "Mozilla/5.0"], ["--retries", "3"], ["--names", "a,b"], ["--file", "n.txt"], ["--all-sites"], ["--cookies", "c"]])
 def test_cli_has_no_proxy_batch_or_stealth_options(flag):
     code, _, _ = cli(["check", "--name", "fixtureowl", "--site", "github", "--purpose", PURPOSE, "--acknowledge-opt-in"] + flag)
