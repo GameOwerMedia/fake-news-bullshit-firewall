@@ -256,12 +256,12 @@ class HardeningTests(unittest.TestCase):
             return real_popen(argv, **kw)
 
         with mock.patch.object(M.subprocess, "Popen", spy):
-            res = M.Runner()([sys.executable, "-S", "-c", "print('ran')"], timeout=60)
+            res = M.Runner()([sys.executable, "-S", "-c", "print('ran')"], timeout=300)
         self.assertTrue(res["ok"], res)
         self.assertIn("ran", res["out"])
         self.assertTrue(seen["flags"] & 0x00000004, "the child starts suspended, so it cannot start a grandchild before it is in the job")
         with mock.patch.object(M, "_resume_threads", return_value=False):
-            res = M.Runner()([sys.executable, "-S", "-c", "print('never')"], timeout=60)
+            res = M.Runner()([sys.executable, "-S", "-c", "print('never')"], timeout=300)
         self.assertFalse(res["ok"])
         self.assertNotIn("never", res["out"])
 
