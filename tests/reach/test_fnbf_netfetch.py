@@ -47,13 +47,15 @@ def test_url_problem(url, bad):
 
 class FakeResponse:
     def __init__(self, status, headers, body):
-        self.status, self._h, self._b = status, headers, body
+        self.status, self._h, self._b, self._pos = status, headers, body, 0
 
     def getheaders(self):
         return list(self._h)
 
     def read(self, n=-1):
-        return self._b if n < 0 else self._b[:n]
+        end = len(self._b) if n is None or n < 0 else min(len(self._b), self._pos + n)
+        chunk, self._pos = self._b[self._pos:end], end
+        return chunk
 
 
 class FakeConn:
@@ -233,3 +235,116 @@ def test_proxy_environment_is_ignored(monkeypatch):
     f, log = fetcher([FakeResponse(200, [], b"x")])
     f("https://example.com/", "GET", {})
     assert log[0]["ip"] == "93.184.216.34"
+
+
+# ------------------------------------------------------------------------------------------------ one deadline for the whole call
+
+class _Tick:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+class _Sock:
+    def __init__(self):
+        self.timeouts = []
+
+    def settimeout(self, v):
+        self.timeouts.append(v)
+
+
+class _SlowResponse:
+    """A body that arrives one byte at a time, each byte after ``gap`` seconds of the fake clock."""
+    status = 200
+
+    def __init__(self, clk, gap):
+        self.clk, self.gap, self.reads = clk, gap, 0
+
+    def getheaders(self):
+        return []
+
+    def read(self, n=-1):
+        self.reads += 1
+        self.clk.t += self.gap
+        return b"x"
+
+
+def _slow_fetcher(clk, script, *, step, hosts, **kw):
+    tried = []
+
+    def opener(scheme, host, ip, port, timeout):
+        tried.append((ip, timeout))
+        clk.t += step
+        if script is None:
+            raise socket.timeout("black hole")
+        return FakeConn(script, [], ip, host)
+    return nf.make_fetcher(resolver=lambda h, p: hosts, opener=opener, clock=clk, **kw), tried
+
+
+def test_a_body_sent_one_byte_at_a_time_ends_at_the_overall_deadline():
+    clk = _Tick()
+    slow = _SlowResponse(clk, 19)
+    f, _ = _slow_fetcher(clk, [slow], step=0, hosts=["93.184.216.34"], deadline=60)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and "deadline" in str(e.value) and slow.reads <= 4
+
+
+def test_every_chunk_waits_only_as_long_as_the_deadline_has_left():
+    clk = _Tick()
+    sock = _Sock()
+
+    class Conn(FakeConn):
+        sock = None
+
+    Conn.sock = sock
+    log = []
+
+    def opener(scheme, host, ip, port, timeout):
+        return Conn([FakeResponse(200, [], b"abc")], log, ip, host)
+    clk.t = 0
+    f = nf.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=opener, clock=clk, deadline=60)
+    assert f("https://example.com/", "GET", {}).body == b"abc"
+    assert sock.timeouts and all(0 < t <= 60 for t in sock.timeouts)
+
+
+def test_many_unreachable_addresses_cannot_run_past_the_deadline():
+    hosts = [f"93.184.216.{i}" for i in range(20, 40)]
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, None, step=25, hosts=hosts, deadline=40)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and "deadline" in str(e.value) and len(tried) == 2
+    assert tried[0][1] == 20 and tried[1][1] == 15            # a later attempt never gets more time than the deadline has left
+    f, tried = _slow_fetcher(_Tick(), None, step=0, hosts=hosts, deadline=1000)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and len(tried) == nf.MAX_ADDRESSES_TRIED
+
+
+def test_the_deadline_is_checked_before_every_redirect_hop():
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, [FakeResponse(302, [("Location", "/b")], b""), FakeResponse(200, [], b"late")], step=70, hosts=["93.184.216.34"], deadline=60)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/a", "GET", {})
+    assert e.value.code == "TIMEOUT" and len(tried) == 1
+
+
+def test_a_name_lookup_that_never_returns_ends_at_the_deadline():
+    import threading
+    import time
+    release = threading.Event()
+
+    def hang(host, port):
+        release.wait(5)
+        return ["93.184.216.34"]
+    f = nf.make_fetcher(resolver=hang, opener=lambda *a: pytest.fail("no connection may be opened"), deadline=0.3)
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(nf.FetchError) as e:
+            f("https://example.com/", "GET", {})
+    finally:
+        release.set()
+    assert e.value.code == "TIMEOUT" and "deadline" in str(e.value) and time.monotonic() - t0 < 3
