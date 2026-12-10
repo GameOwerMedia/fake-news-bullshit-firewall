@@ -7,7 +7,9 @@
      shorter versions of earlier words (a possible out-of-context splice), picture-in-picture boxes and tickers,
      a manual reverse-image-search plan, an earliest-appearance plan, provenance (exiftool, c2patool)
 
-Every tool is optional and runs as an external process (GPL tools are never bundled or imported). A missing tool
+A video address goes through the same address guard as every page fetch (fnbf_netguard): the address is checked
+before robots.txt, and yt-dlp runs behind a local guard proxy so that its own DNS lookups and redirects are
+checked too. Every tool is optional and runs as an external process (GPL tools are never bundled or imported). A missing tool
 gives a notice, not a crash. Nothing here logs in, uses cookies, or passes a site's block: a video that needs a
 login, a subscription or an age check is reported as BLOCKED_BY_SITE. Hints SUGGEST manipulation codes; they never
 set a verdict, and AI-generation signals are evidence only, never a verdict.
@@ -27,6 +29,7 @@ from pathlib import Path
 import fnbf_claims
 import fnbf_fetch
 import fnbf_integrations as FI
+import fnbf_netguard
 import fnbf_schema
 
 MISSING = "TOOLS_MISSING"
@@ -43,6 +46,9 @@ ABRUPT = 0.06
 GRAY_W, GRAY_H = 320, 180
 YTDLP_BASE = ("--ignore-config", "--no-playlist", "--no-warnings", "--no-cookies", "--no-progress")
 YTDLP_FORMAT = "best[height<=480][ext=mp4]/best[height<=480]/worst"
+LOCAL_ONLY = "file"   # ffmpeg/ffprobe read the local file only: a playlist disguised as media cannot pull in network or other protocols
+PLAYLIST_SKIP = bytes([0xEF, 0xBB, 0xBF, 0x20, 0x09, 0x0D, 0x0A])  # BOM and leading whitespace
+PLAYLIST_MARKS = (b"#EXTM3U", b"#EXT-X-", b"ffconcat", b"<?xml", b"<MPD", b"[playlist]", b"file '")  # a playlist STARTS with one of these
 LOGIN_RE = re.compile(r"sign in|log in|login|cookies|members[- ]only|private video|video is private|confirm your age|"
                       r"age[- ]restrict|inappropriate for some users|premium|subscri|paywall|captcha|not a bot|"
                       r"requires authentication|account", re.I)
@@ -138,8 +144,8 @@ def _short(msg: str, n: int = 220) -> str:
 
 # ---- yt-dlp: public videos only ------------------------------------------------------------
 
-def ytdlp_info(url: str, exe: str, run) -> tuple[str, dict | None, str]:
-    r = run([exe, *YTDLP_BASE, "--dump-single-json", "--skip-download", url], timeout=120)
+def ytdlp_info(url: str, exe: str, run, proxy: str | None = None) -> tuple[str, dict | None, str]:
+    r = run([exe, *YTDLP_BASE, *(["--proxy", proxy] if proxy else []), "--dump-single-json", "--skip-download", "--", url], timeout=120)
     if not r["ok"]:
         msg = r["err"] or r["out"]
         return (fnbf_fetch.BLOCKED if LOGIN_RE.search(msg) else fnbf_fetch.UNREACHABLE), None, _short(msg)
@@ -180,13 +186,13 @@ def video_meta(info: dict) -> dict:
     return out
 
 
-def ytdlp_download(url: str, exe: str, folder: Path, duration, max_seconds: int, run) -> tuple[Path | None, str]:
+def ytdlp_download(url: str, exe: str, folder: Path, duration, max_seconds: int, run, proxy: str | None = None) -> tuple[Path | None, str]:
     folder.mkdir(parents=True, exist_ok=True)
-    argv = [exe, *YTDLP_BASE, "-f", YTDLP_FORMAT, "--max-filesize", "200M", "--no-part", "--restrict-filenames", "--no-mtime",
+    argv = [exe, *YTDLP_BASE, *(["--proxy", proxy] if proxy else []), "-f", YTDLP_FORMAT, "--max-filesize", "200M", "--no-part", "--restrict-filenames", "--no-mtime",
             "-o", str(folder / "media.%(ext)s")]
     if duration and duration > max_seconds:
         argv += ["--download-sections", f"*0-{max_seconds}"]
-    r = run(argv + [url], timeout=1200)
+    r = run(argv + ["--", url], timeout=1200)
     files = sorted(p for p in folder.glob("media.*") if p.suffix.lower() in MEDIA_EXT)
     if not files:
         msg = r["err"] or r["out"]
@@ -197,7 +203,7 @@ def ytdlp_download(url: str, exe: str, folder: Path, duration, max_seconds: int,
 # ---- ffprobe and ffmpeg --------------------------------------------------------------------
 
 def probe(path: Path, exe: str, run) -> dict:
-    r = run([exe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)], timeout=90)
+    r = run([exe, "-v", "error", "-protocol_whitelist", LOCAL_ONLY, "-print_format", "json", "-show_format", "-show_streams", str(path)], timeout=90)
     try:
         j = json.loads(r["out"])
     except ValueError:
@@ -242,7 +248,7 @@ def parse_frame_meta(text: str, key: str) -> list:
 
 def scene_scores(path: Path, exe: str, work: Path, run, max_seconds: int) -> list:
     work.mkdir(parents=True, exist_ok=True)
-    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-i", str(path), "-an",
+    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-an",
          "-vf", "scale=160:90,select='gte(scene,0)',metadata=print:file=scene.txt", "-f", "null", "-"], timeout=900, cwd=work)
     f = work / "scene.txt"
     return parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.scene_score") if f.is_file() else []
@@ -252,7 +258,7 @@ def audio_levels(path: Path, exe: str, work: Path, run, max_seconds: int) -> lis
     work.mkdir(parents=True, exist_ok=True)
     af = ("aresample=8000,asetnsamples=n=400:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"
           "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=audio.txt")
-    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-i", str(path), "-vn", "-af", af,
+    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-vn", "-af", af,
          "-f", "null", "-"], timeout=900, cwd=work)
     f = work / "audio.txt"
     return parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.astats.Overall.RMS_level") if f.is_file() else []
@@ -265,7 +271,7 @@ def keyframes(path: Path, exe: str, frames: Path, run, max_seconds: int, duratio
     interval = max(2.0, round(min(duration or max_seconds, max_seconds) / MAX_FRAMES, 1))
     sel = f"select='isnan(prev_selected_t)+gt(scene\\,{SCENE_CUT})+gte(t-prev_selected_t\\,{interval})'"
     fc = f"[0:v]{sel},showinfo,split=2[a][b];[a]scale=640:-2[o1];[b]scale={GRAY_W}:{GRAY_H},format=gray[o2]"
-    r = run([exe, "-hide_banner", "-nostdin", "-loglevel", "info", "-t", str(max_seconds), "-i", str(path), "-an",
+    r = run([exe, "-hide_banner", "-nostdin", "-loglevel", "info", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-an",
              "-filter_complex", fc, "-map", "[o1]", "-fps_mode", "vfr", "-frames:v", str(MAX_FRAMES * 2), "-q:v", "4", "kf_%04d.jpg",
              "-map", "[o2]", "-fps_mode", "vfr", "-frames:v", str(MAX_FRAMES * 2), "-f", "rawvideo", "gray.raw"], timeout=900, cwd=frames)
     times = [float(m.group(1)) for m in re.finditer(r"Parsed_showinfo.*?pts_time:\s*([-\d.]+)", r["err"])]
@@ -860,10 +866,25 @@ def sha256(path: Path) -> str:
 
 # ---- the whole pass ------------------------------------------------------------------------
 
+def _default_url_guard(url: str) -> str | None:
+    """Resolve the host and refuse unless every address is globally routable (DNS: runs before yt-dlp is started)."""
+    return fnbf_netguard.url_problem(url, dns=True)
+
+
+def looks_like_playlist(path: Path) -> bool:
+    """A text playlist or manifest saved under a media name (HLS, concat, DASH, ...): ffmpeg would demux it by
+    content and follow its entries, so it is refused before ffprobe or ffmpeg see it."""
+    try:
+        head = Path(path).read_bytes()[:4096]
+    except OSError:
+        return False
+    return head.lstrip(PLAYLIST_SKIP).startswith(PLAYLIST_MARKS)
+
+
 def run_media(*, folder: Path, url: str | None = None, file: str | None = None, title: str = "", ignore_robots: bool = False,
               http_get=fnbf_fetch.default_get, runner=subprocess.run, tools: dict | None = None, cfg=None, env=None,
               transcribe: bool = True, ocr: bool = True, max_seconds: int = MAX_SECONDS, whisper_model: str | None = None,
-              max_claims: int = 20, keep_media: bool = True) -> dict:
+              max_claims: int = 20, keep_media: bool = True, url_guard=None) -> dict:
     """Returns {status, report, media, hint}. A downloaded video is kept as evidence (with its sha256) unless
     keep_media is False; a file the user gave is never deleted. Writes frames/, transcript.json and ocr.json into the check folder."""
     env_ = os.environ if env is None else env
@@ -887,11 +908,14 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
         return {"status": status, "report": rep, "media": rep["media"], "hint": hint, "error": why}
 
     if url:
-        bad = fnbf_fetch.url_problem(url)
+        bad = fnbf_fetch.url_problem(url) or (url_guard or _default_url_guard)(url)
         if bad:
             return stop(fnbf_fetch.REFUSED, bad)
         if not ignore_robots:
-            ok, note = fnbf_fetch.robots_check(url, http_get)
+            try:
+                ok, note = fnbf_fetch.robots_check(url, http_get)
+            except fnbf_fetch.Refusal as exc:   # the guard refused the destination: refuse the whole fetch
+                return stop(fnbf_fetch.REFUSED, f"address guard: {exc}")
             if not ok:
                 return stop(fnbf_fetch.ROBOTS, note, "The site's robots.txt disallows automated reading of this page. "
                             "Download the video yourself if you may, and run fnbf.py check --file video.mp4; or rerun with --ignore-robots (opt-in).")
@@ -900,16 +924,21 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
         if not have("yt-dlp"):
             notices.append(NOTICE["yt-dlp"])
             return stop(MISSING, "yt-dlp is not available", NOTICE["yt-dlp"])
-        status, info, why = ytdlp_info(url, path_of("yt-dlp"), run)
-        if status != fnbf_fetch.OK:
-            return stop(status, why, "The video needs a login, a subscription or an age check, or the site refused the request. "
-                        "FNBF does not bypass any of them; give a file you may use, or a public copy." if status == fnbf_fetch.BLOCKED else "")
-        meta = video_meta(info)
-        status, why, gate_notes = public_gate(info, max_seconds)
-        notes += gate_notes
-        if status != fnbf_fetch.OK:
-            return stop(status, why)
-        path, why = ytdlp_download(url, path_of("yt-dlp"), folder / "media", info.get("duration"), max_seconds, run)
+        with fnbf_netguard.GuardProxy() as guard:   # yt-dlp resolves and follows redirects itself: its traffic is checked here
+            status, info, why = ytdlp_info(url, path_of("yt-dlp"), run, guard.url)
+            if guard.refused:
+                return stop(fnbf_fetch.REFUSED, f"address guard: {guard.refused[0]}")
+            if status != fnbf_fetch.OK:
+                return stop(status, why, "The video needs a login, a subscription or an age check, or the site refused the request. "
+                            "FNBF does not bypass any of them; give a file you may use, or a public copy." if status == fnbf_fetch.BLOCKED else "")
+            meta = video_meta(info)
+            status, why, gate_notes = public_gate(info, max_seconds)
+            notes += gate_notes
+            if status != fnbf_fetch.OK:
+                return stop(status, why)
+            path, why = ytdlp_download(url, path_of("yt-dlp"), folder / "media", info.get("duration"), max_seconds, run, guard.url)
+            if guard.refused:
+                return stop(fnbf_fetch.REFUSED, f"address guard: {guard.refused[0]}")
         if path is None:
             return stop(fnbf_fetch.BLOCKED if why.startswith("blocked") else fnbf_fetch.UNREACHABLE, why)
     else:
@@ -925,6 +954,8 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
             notices.append(NOTICE[n])
     if not have("ffmpeg") or not have("ffprobe"):
         return stop(MISSING, "ffmpeg and ffprobe are needed for any media analysis", " ".join(notices))
+    if looks_like_playlist(path):
+        return stop(fnbf_fetch.NOT_TEXT, "the file is a text playlist or manifest, not an audio or video file; it is not opened")
     downloaded = bool(url)
     media["file"] = {"name": path.name, "sha256": sha256(path), "bytes": path.stat().st_size, "downloaded": downloaded, "kept": True}
     pr = probe(path, path_of("ffprobe"), run)

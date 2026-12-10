@@ -151,7 +151,8 @@ class YtdlpRunTests(unittest.TestCase):
             return proc
         tools = {n: {"name": n, "found": n == "yt-dlp", "path": n if n == "yt-dlp" else None} for n in M.MEDIA_TOOLS}
         with tempfile.TemporaryDirectory() as td:
-            out = M.run_media(folder=Path(td), url="https://www.youtube.com/watch?v=x", ignore_robots=True, tools=tools, runner=runner)
+            out = M.run_media(folder=Path(td), url="https://www.youtube.com/watch?v=x", ignore_robots=True, tools=tools, runner=runner,
+                              url_guard=lambda u: None)  # offline: the DNS check of the address guard has its own tests (test_netguard.py)
         return out, calls
 
     def test_sign_in_error_is_blocked(self):

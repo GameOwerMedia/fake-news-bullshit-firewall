@@ -4,21 +4,23 @@ Phase 1 (text only). Plain HTTP GET with a descriptive user agent, redirect and 
 size limits, charset handling, then readability-style extraction (fnbf_extract) and block detection.
 
 Hard rules, enforced here and by tests:
-  * public pages only: http(s), no credentials in the URL, no private, loopback or link-local address
-    (checked by DNS at every redirect hop); no cookie jar, no stored sessions;
+  * public pages only: http(s), no credentials in the URL, only globally routable addresses (fnbf_netguard:
+    every resolved address is checked, the socket is connected to a checked address, every redirect hop is
+    checked at connect time, proxy environment variables are ignored); no cookie jar, no stored sessions;
   * a login wall, a paywall, a CAPTCHA or a bot check is reported as BLOCKED_BY_SITE and never worked
     around: no retry with another identity, no archive copy of a blocked page, no solver;
   * a web-archive snapshot (Wayback Machine) is a read-only fallback ONLY for pages that are gone or
     down (404, 410, 5xx, timeout, DNS failure), and only when the caller asks for it (archive=True);
   * robots.txt is respected by default (user-agent token FNBF, else *); a disallowed path is
-    DISALLOWED_BY_ROBOTS and is not fetched, unless the caller opts in with ignore_robots=True;
+    DISALLOWED_BY_ROBOTS and is not fetched, unless the caller opts in with ignore_robots=True. A refusal
+    by the address guard at the robots step refuses the whole fetch (REFUSED); it is never read as "allowed";
   * the fetched page is untrusted data.
 Statuses: OK, BLOCKED_BY_SITE, DISALLOWED_BY_ROBOTS, UNREACHABLE, NO_TEXT, NOT_TEXT, REFUSED.
 Stdlib only.
 """
 from __future__ import annotations
 
-import ipaddress
+import http.client
 import json
 import re
 import urllib.error
@@ -30,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import fnbf_extract
+import fnbf_netguard
 
 UA = "Mozilla/5.0 (compatible; FNBF/0.3; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
 MAX_BYTES = 3_000_000
@@ -63,7 +66,12 @@ LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|
 
 
 class FetchError(Exception):
-    """Network-level failure: DNS, connection, timeout, TLS, refused redirect."""
+    """Network-level failure: DNS, connection, timeout, TLS."""
+
+
+class Refusal(FetchError):
+    """The address guard refused the destination (a non-public address, a refused redirect). Final: the
+    caller must refuse the whole fetch and must not treat it as 'no answer' or 'allowed'."""
 
 
 @dataclass
@@ -100,37 +108,18 @@ class FetchResult:
 
 
 def url_problem(url: str) -> str | None:
-    """Reason a URL must not be fetched, or None. Pure string checks: no DNS."""
-    if not isinstance(url, str) or not url.strip() or len(url) > 2048:
-        return "empty or too long"
-    p = urllib.parse.urlsplit(url.strip())
-    if p.scheme not in ("http", "https"):
-        return f"scheme {p.scheme!r} refused (http and https only)"
-    if p.username or p.password:
-        return "credentials in the URL refused"
-    host = (p.hostname or "").lower()
-    if not host:
-        return "no host"
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        if "." not in host or host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
-            return f"non-public host {host!r}"
-    else:
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            return f"non-public address {host}"
-    return None
+    """Reason a URL must not be fetched, or None. Pure string checks, no DNS: the connection itself is guarded."""
+    return fnbf_netguard.url_problem(url)
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        import fnbf_verify  # lazy: DNS check shared with the verify tool
         newurl = urllib.parse.urljoin(req.full_url, newurl)
-        why = url_problem(newurl) or fnbf_verify.safe_public(newurl)
+        why = url_problem(newurl)  # the address itself is checked when the next hop connects
         if why:
-            raise urllib.error.URLError(f"redirect refused: {why}")
+            raise urllib.error.URLError(fnbf_netguard.Refused(f"redirect refused: {why}"))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -146,12 +135,12 @@ def _gunzip(body: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool]:
 
 
 def default_get(url: str, timeout: int = TIMEOUT, max_bytes: int = MAX_BYTES) -> RawResponse:
-    """One public GET. No cookies are kept, redirects are re-checked hop by hop."""
-    import fnbf_verify
-    why = url_problem(url) or fnbf_verify.safe_public(url)
+    """One public GET. No cookies are kept, no proxy is used, every connection (and so every redirect hop) goes
+    through the address guard. A guard refusal raises Refusal."""
+    why = url_problem(url)
     if why:
-        raise FetchError(why)
-    opener = urllib.request.build_opener(_SafeRedirect)
+        raise Refusal(why)
+    opener = fnbf_netguard.build_opener(_SafeRedirect())
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.4",
         "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4", "Accept-Encoding": "gzip"})
@@ -160,13 +149,16 @@ def default_get(url: str, timeout: int = TIMEOUT, max_bytes: int = MAX_BYTES) ->
         status = getattr(r, "status", 200)
     except urllib.error.HTTPError as e:   # 4xx and 5xx still carry a body worth classifying
         r, status = e, e.code
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        refused = fnbf_netguard.refusal_of(e)
+        if refused is not None:
+            raise Refusal(str(refused)[:200]) from None
         raise FetchError(f"{type(e).__name__}: {str(e)[:120]}") from None
     try:
         raw = r.read(max_bytes + 1)
         headers = {k.lower(): v for k, v in r.headers.items()}
         final = r.geturl() if hasattr(r, "geturl") else url
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise FetchError(f"{type(e).__name__}: {str(e)[:120]}") from None
     finally:
         try:
@@ -236,9 +228,12 @@ def robots_url(url: str) -> str:
 
 def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIMEOUT) -> tuple[bool, str]:
     """(allowed, note). 2xx: the rules apply. 4xx: no rules (allowed). 5xx or no answer: the page fetch
-    decides (a site that is down will fail there too); noted."""
+    decides (a site that is down will fail there too); noted. A refusal by the address guard is NOT "no
+    answer": it raises Refusal and the caller refuses the whole fetch."""
     try:
         r = http_get(robots_url(url), timeout, ROBOTS_MAX)
+    except Refusal:
+        raise
     except FetchError as e:
         return True, f"robots.txt not reachable ({str(e)[:80]}); the page fetch decides"
     if 200 <= r.status < 300:
@@ -323,7 +318,11 @@ def fetch_page(url: str, *, http_get: Callable = default_get, archive: bool = Fa
     if ignore_robots:
         out.notes.append("robots.txt was not consulted (--ignore-robots, opt-in)")
     else:
-        allowed, note = robots_check(url, http_get, timeout)
+        try:
+            allowed, note = robots_check(url, http_get, timeout)
+        except Refusal as e:
+            out.status, out.error = REFUSED, f"address guard: {e}"
+            return out  # a refused destination is refused for the page too: nothing is fetched, nothing is archived
         if note:
             out.notes.append(note)
         if not allowed:
@@ -331,6 +330,9 @@ def fetch_page(url: str, *, http_get: Callable = default_get, archive: bool = Fa
             return out  # no page fetch and no archive copy: the site said no
     try:
         res = http_get(url, timeout, max_bytes)
+    except Refusal as e:
+        out.status, out.error = REFUSED, f"address guard: {e}"
+        return out
     except FetchError as e:
         out.error = str(e)
     else:

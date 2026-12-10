@@ -74,7 +74,7 @@ class KeepMediaTests(unittest.TestCase):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         out = M.run_media(folder=Path(td.name), url="https://www.youtube.com/watch?v=x", ignore_robots=True, tools=tools,
-                          runner=fake_runner, keep_media=keep)
+                          runner=fake_runner, keep_media=keep, url_guard=lambda u: None)  # offline: no DNS
         return out, Path(td.name)
 
     def test_kept_by_default_with_sha256(self):
