@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability (private)
+    url: https://github.com/GameOwerMedia/fake-news-bullshit-firewall/security/advisories/new
+    about: Do not open a public issue for a security problem. See SECURITY.md.
+  - name: Read the docs first
+    url: https://github.com/GameOwerMedia/fake-news-bullshit-firewall/tree/main/docs
+    about: Install, the check pipeline, media, the limits of FNBF and the roadmap.

@@ -1,6 +1,6 @@
 # Roadmap
 
-Phases are in build order; phases 0 to 4 are built in release 0.3.0 (see CHANGELOG.md). Each phase ends with tests that run
+Phases are in build order. Phases 0 to 2 and the Phase 4 protocol are in version 0.3.0; the Phase 3 media pipeline is built and listed under "Unreleased" in CHANGELOG.md. Each phase ends with tests that run
 offline and a note in CHANGELOG.md. See docs/ethics-and-limits.md for the limits that every phase keeps.
 
 ## Phase 0: skeleton (built)

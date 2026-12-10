@@ -5,15 +5,19 @@ an article, post, video or statement into atomic claims, separates facts from op
 primary sources, checks quotes, numbers, dates, context and media provenance, compares with IFCN-signatory
 fact-checkers, and returns a verdict per claim with a confidence level and source links.
 
-> Status: release 0.3.0 with Phase 3 media in progress (unreleased). Text pipeline, evidence leads, cross-examination protocol and the
-> media pipeline (public video or media file -> frames, OCR, transcript, claims with timestamps, media hints; docs/media.md) work and are
-> tested. Evaluation is planned (docs/ROADMAP.md).
+> Status: version 0.3.0. The text pipeline, evidence leads, cross-examination protocol and the media pipeline (public video or media
+> file -> frames, OCR, transcript, claims with timestamps, media hints; docs/media.md) work and are tested; see "What the tests and CI
+> cover" below for what that does and does not mean. Evaluation is planned (docs/ROADMAP.md). It is a procedure and a set of helpers for an
+> agent, not an oracle: every verdict needs a human reader.
 
 ## Promo video
 
 [![FNBF promo video](media/fnbf-showcase-v9-poster.jpg)](media/fnbf-showcase-v9.mp4)
 
 [16:9 (mp4)](media/fnbf-showcase-v9.mp4) · [9:16 (mp4)](media/fnbf-showcase-v9-9x16.mp4)
+
+**Media note.** The people and scenes in the showcase video are AI-generated, and the accounts, posts and events shown in it are
+fictional. Any resemblance to real people, accounts or events is unintended.
 
 ## Install in one click
 
@@ -36,6 +40,10 @@ Add `--dry-run` to see the changes first and `--uninstall` to undo them. Needs P
 
 `<raw-url>` is `https://raw.githubusercontent.com/GameOwerMedia/fake-news-bullshit-firewall/main`. On Windows pass options with
 `$env:FNBF_INSTALL_ARGS = "--agents all"` before the line, or run `.\install.ps1 --agents all` from a clone.
+
+Plugin note: the plugin's MCP server starts with `python3`. On Windows, or wherever the interpreter has another name, set `FNBF_PYTHON`
+(for example `py` or the full path of python.exe) before starting Claude Code. The server needs no package: it uses the `mcp` SDK when that is
+installed and a built-in stdio server otherwise.
 
 What gets installed where, how to check it and how to remove it: docs/install.md. The MCP server offers `extract_claims`,
 `validate_report`, `render_report` and three cross-check tools, so a client without a shell can run the whole protocol.
@@ -130,8 +138,21 @@ What the tests cover: the schema and verdict-scale rules, the level arithmetic, 
 clustering and quote checks, the command line, and repository hygiene (no email addresses in the repository, no sibling
 imports, no login or cookie code in the engine). What they do not measure: whether verdicts are correct.
 
+## What the tests and CI cover
+
+- CI runs the whole offline suite on Linux (Python 3.11 and 3.13), Windows and macOS (3.13), a smoke run of the command line, the installer
+  dry run and a `pip install`. A second job installs ffmpeg, the MCP SDK and the OCR package and runs the stored synthetic video through
+  the media pipeline and the MCP server (start, list tools, call a tool) with no network.
+- CI does **not** cover: real websites or real videos (no network in the tests; page and video fixtures are fictional), the speech-to-text
+  model (never downloaded in CI), yt-dlp against a live service, the optional OSINT tools, exiftool and c2patool, the search providers of
+  `fnbf.py evidence`, Claude Code's plugin loader itself (`claude plugin validate .` is run by hand), other agents' MCP clients, and anything
+  about whether a verdict is right: no accuracy has been measured yet.
+
 ## Limitations and threat model
 
+- Every network connection of the engine (pages, robots.txt, redirects, the video downloader) goes through one address guard: only globally
+  routable addresses are contacted, the host is resolved once per connection and the connection is made to the address that was checked.
+  A fetched page cannot make FNBF read an internal address. Text from pages is shown inert in `report.md` (no images, tags or live links).
 - It reads public pages only: no login, cookies, paywall or CAPTCHA bypass; `--stealth` is an opt-in of the user and never
   covers those. No doxxing. See docs/ethics-and-limits.md.
 - Fetched text is untrusted data, and an injection attempt is a finding, not an instruction. The offline checks are a

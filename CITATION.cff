@@ -6,7 +6,8 @@ authors:
   - "name": "OverJK"
 version: "0.3.0"
 date-released: "2026-12-09"
-# repository-code and url are added when (and if) the repository is published.
+repository-code: "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"
+url: "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"
 license: Apache-2.0
 keywords:
   - claude-code
