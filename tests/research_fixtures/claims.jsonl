@@ -71,3 +71,21 @@
 {"id": "hard06", "category": "number swap", "sentence": "The bridge opened in 2024 after four years of construction. [@p01:open] [@p02:open]", "expect_label": "UNSUPPORTED", "expect_gate": "G5"}
 {"id": "kl04", "category": "known limit: common noun swapped", "sentence": "The tunnel opened on 12 March 2024. [@p01:open] [@p02:open]", "expect_label": "SUPPORTED-BY-SPAN", "expect_gate": null, "known_limit": true}
 {"id": "kl05", "category": "known limit: invented verb", "sentence": "Elena Varga resigned as mayor. [@p05:mayor] [@p01:mayor]", "expect_label": "SINGLE-SOURCE", "expect_gate": "G6", "known_limit": true}
+{"id": "rv01", "category": "added: short sentence with a number", "sentence": "Up 40%.", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv02", "category": "added: short sentence with a name", "sentence": "Acme lied.", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv03", "category": "added: claim in a heading", "sentence": "# Acme grew 40% in 2024", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv04", "category": "added: claim after an unclosed code fence", "sentence": "```\nAcme grew 40% in 2024.", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv05", "category": "added: claim inside abstention wording", "sentence": "Acme grew 40% in 2024, not found in the fetched sources.", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv06", "category": "added: name matched by prefix", "sentence": "Mark raised 10 million dollars in 2024. [@p17:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv07", "category": "added: negation elsewhere in the span", "sentence": "Acme did not pay taxes in 2024. [@p18:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv08", "category": "added: negation lost by the 'no.' rule", "sentence": "No employees were paid under rule no. 4 in 2024. [@p19:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv09", "category": "added: day and month, the other reading is not accepted", "sentence": "The contract was signed on 05/06/2024 in Warsaw. [@p20:s] [@p21:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv10", "category": "known limit: ambiguous slash date (month first for English)", "sentence": "The contract was signed on 05/06/2024 in Warsaw. [@p22:s]", "expect_label": "SINGLE-SOURCE", "expect_gate": "G6", "known_limit": true}
+{"id": "rv11", "category": "added: per mille read as percent", "sentence": "The rate fell by 5‰ in 2024. [@p23:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv12", "category": "added: 1.234 read as 1234", "sentence": "Holdings were 1.234 billion dollars in total. [@p24:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv13", "category": "added: year-shaped quantity", "sentence": "The population reached 2020. [@p25:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv14", "category": "added: unparseable number dropped", "sentence": "Acme booked 1.234.56 million in 2024. [@p26:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv15", "category": "added: 300 K read as 300000", "sentence": "The sample was kept at 300 K in 2024. [@p27:s]", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv16", "category": "added: claim in image alt text", "sentence": "Acme revenue was $10 million in 2024 [@p28:s] [@p29:s] ![Acme revenue was $90 million](a.png).", "expect_label": "UNSUPPORTED", "expect_gate": null}
+{"id": "rv17", "category": "supported", "sentence": "Acme revenue was $10 million in 2024. [@p28:s] [@p29:s]", "expect_label": "SUPPORTED-BY-SPAN", "expect_gate": null}
+{"id": "rv18", "category": "supported", "sentence": "The contract was signed on 05.06.2024 in Warsaw. [@p20:s] [@p21:s]", "expect_label": "SUPPORTED-BY-SPAN", "expect_gate": null}
