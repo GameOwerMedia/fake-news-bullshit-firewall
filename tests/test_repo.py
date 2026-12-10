@@ -39,6 +39,17 @@ class SkillTests(unittest.TestCase):
         for word in (*fnbf_schema.VERDICTS, *fnbf_schema.SOURCE_TYPES, *fnbf_schema.STANCES, *fnbf_schema.CONFIDENCE):
             self.assertIn(f"`{word}`", self.skill, f"the report step names {word}")
 
+    def test_the_tool_count_and_names_in_the_docs_match_the_mcp_server(self):
+        import fnbf_mcp
+        names = [t[0] for t in fnbf_mcp.TOOLS]
+        count = len(names)
+        install = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"({count} tools;", install)
+        self.assertIn(f"offers {count} tools", readme)
+        for n in names:
+            self.assertIn(f"`{n}`", install, f"docs/install.md lists {n}")
+
     def test_frontmatter(self):
         m = re.match(r"^---\nname: (\S+)\ndescription: >-\n((?:  .*\n)+)---\n", self.skill)
         self.assertTrue(m, "SKILL.md needs name and a folded description")
