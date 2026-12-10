@@ -95,6 +95,13 @@ Per sentence, all deterministic (G1 to G7):
   sentences ("Up 40%.", "Acme lied.") and lines worded like an abstention ("not found in the fetched sources") are checked like any
   other sentence as soon as they carry a number, a date, a name or a citation. A tag is ignored when the sentence has a number or a date
   (the result says so); a proper name alone does not override a tag.
+  **Without `--strict-untagged`, a sentence with no citation, number, date, name or tag is not checked.** It keeps the label NON-FACTUAL,
+  its result says `"checked": false` with the flag "not checked: no citation, number, date, name or tag", and the header counts it
+  (`unchecked_untagged` in the JSON, "Not checked (no citation or tag): N." in the text; when N is above zero the header says how to turn
+  the check on). "The company went bankrupt." and "The vaccine causes infertility." pass this way. Questions, tagged sentences,
+  abstention lines and very short lines are also `checked: false` but are not counted: they are not claims. With `--strict-untagged`
+  every untagged declarative sentence without a citation is UNSUPPORTED at G2; tag opinions and summaries `[opinion]` or `[summary]`.
+  Questions, tagged sentences and abstention lines keep their treatment.
 - **G2** a factual sentence needs a `[S#:e#]` citation. **G3** the id must exist, the evidence item must belong to that source, and the
   stored text must still have its recorded hash. **G4** the cited passage must be in the stored page, verbatim after normalisation
   (a near match is accepted and marked `fuzzy`).
@@ -121,7 +128,8 @@ How the gate reads some inputs, so that its verdicts are not a surprise:
   date or negation ("released before" for "released on", an invented verb, swapped roles) is just as likely to stay. An independent
   verifier kept 8 of 12 such sentences in strict mode (reported to the author, not reproduced here). Without the two judges (G8, G9) the gate cannot see meaning.
 
-Labels: SUPPORTED-BY-SPAN, SINGLE-SOURCE, UNSUPPORTED, NON-FACTUAL, CONTESTED. Only claims whose evidence came from the run (or whose
+Labels: SUPPORTED-BY-SPAN, SINGLE-SOURCE, UNSUPPORTED, NON-FACTUAL, CONTESTED. NON-FACTUAL does not mean "checked and found harmless": see
+`unchecked_untagged` above. Only claims whose evidence came from the run (or whose
 rationale cites run ids) are gated; the others are listed under `claims_not_gated` in the header and the render says so. A claim is
 never reported as gated when it was not.
 
@@ -135,6 +143,8 @@ confidence"). Without verdicts the header says **entailment not checked**. When 
 
 ## What the gate cannot catch
 
+- A claim written as a plain statement with no citation, number, date, name or tag, unless `--strict-untagged` is on: such a sentence is
+  not checked, and the header only counts it ("Not checked (no citation or tag)").
 - A source that is itself wrong, satirical or fabricated but looks primary; evidence that was never fetched.
 - Cherry-picking and one-sidedness: the gate sees only the sentences it is given.
 - A true passage used for a wrong conclusion that keeps every number, name, date and negation of the passage: a swapped verb, an
@@ -194,7 +204,9 @@ flag, and no tool takes a file or folder path or the name of a program to run. W
 - `research_plan` (a plan object), `research_results` (a query and search results the agent already has), `research_evidence` (evidence items),
   `research_read` (a source id and a window), `research_gaps`, `research_status`, `research_next_round`: data only.
 - `research_fetch`: URLs or a query; each URL is fetched through the address guard.
-- `gate_check`: a `run` id and the report text.
+- `gate_check`: a `run` id and the report text, and optionally `strict` (remove the unsupported sentences), `lang` and `strict_untagged`
+  (boolean, default false: require a citation or a tag on every declarative sentence, as `--strict-untagged` does). Its answer carries
+  `unchecked_untagged` in the header.
 - `read_public`: a reader name from a fixed list and up to six strings (URLs, ids or account names, as that reader expects); the only options passed
   through are `--captions`, `--archive-fallback` and `--lang xx`; any other option is refused.
 - `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`: text, report objects and judge

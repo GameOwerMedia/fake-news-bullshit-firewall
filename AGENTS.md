@@ -25,7 +25,7 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf.py validate report.json
 python skills/fake-news-bullshit-firewall/scripts/fnbf.py render report.json --lang en
 python skills/fake-news-bullshit-firewall/scripts/fnbf.py check --file clip.mp4   # video: frames, OCR, transcript, media hints (docs/media.md)
 python skills/fake-news-bullshit-firewall/scripts/fnbf.py research from-report report.json --run RUN   # deep research; then results, fetch, read, evidence, attach (docs/research.md)
-python skills/fake-news-bullshit-firewall/scripts/fnbf.py gate check --run RUN --report-json report.json --out-report gated.json   # the answer gate: unsupported sentences are marked (--strict removes them)
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py gate check --run RUN --report-json report.json --strict-untagged --out-report gated.json   # the answer gate: unsupported sentences are marked (--strict removes them); --strict-untagged requires a citation or an [opinion]/[summary] tag on every sentence, without it an untagged, uncited sentence is not checked and only counted
 python skills/fake-news-bullshit-firewall/scripts/fnbf.py read sources   # public readers in one envelope (docs/readers.md)
 python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py quote --quote "..." --source-file source.txt
 python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py check --claim "..." --source "<url>" --source "<url>"
