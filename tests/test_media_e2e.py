@@ -33,10 +33,18 @@ class SyntheticFixtureE2E(unittest.TestCase):
         cls.rep = cls.out["report"]
         cls.hints = cls.out["media"]["hints"]
         cls.notices = cls.out["media"]["notices"]   # shown when an assertion fails, so a worker problem is visible in the log
+        cls.stage = cls.out["media"]["stages"]["ocr"]
 
     @classmethod
     def tearDownClass(cls):
         cls.td.cleanup()
+
+    def test_ocr_stage_completed_on_every_keyframe(self):
+        """A slow or starved machine must fail HERE, by name, and not later as 'the text was not found' in four other tests.
+        The product reports a stage that did not complete (timeout, engine error, engine warning with no text) as failed."""
+        self.assertEqual(self.stage["status"], "ok", f"OCR stage {self.stage}; notices {self.notices}")
+        self.assertEqual(self.stage["frames_failed"], 0, self.stage)
+        self.assertGreater(self.stage["frames_with_text"], 0, self.stage)
 
     def test_report_is_valid(self):
         self.assertEqual(self.out["status"], "OK", self.notices)

@@ -557,6 +557,56 @@ def run_worker(mode: str, args: list, out_json: Path, run, timeout: int) -> tupl
     return None, _short(r["err"]) or "the worker gave no result"
 
 
+# OCR time budget. Measured on the development machine (CPU only, Windows, worker at below-normal priority, 4 keyframes of
+# the synthetic fixture): about 75 s per frame when the machine is otherwise idle, and more than 375 s per frame when
+# two busy processes per core compete with it (the same 4 frames did not finish in 1500 s). The budget is 150 s per
+# frame (twice the idle figure), never below 600 s, never above 3 hours; FNBF_OCR_SECONDS_PER_FRAME overrides the 150.
+# A budget cannot make a starved run finish, so running out of it is reported as a failed stage, not as 'no text'.
+OCR_SECONDS_PER_FRAME = 150
+OCR_BUDGET_MIN, OCR_BUDGET_MAX = 600, 10800
+
+
+def ocr_budget(n_frames: int, env=None) -> int:
+    per = OCR_SECONDS_PER_FRAME
+    try:
+        per = max(10, min(int((env or {}).get("FNBF_OCR_SECONDS_PER_FRAME") or per), 3600))
+    except (TypeError, ValueError):
+        pass
+    return max(OCR_BUDGET_MIN, min(OCR_BUDGET_MAX, per * max(1, n_frames)))
+
+
+def ocr_stage(res: dict, n_frames: int, budget: int) -> dict:
+    """What the OCR stage did, from the worker's own report. 'no-text' is only said when the engine ran on every frame, raised
+    nothing and logged no warning; a frame that failed or came back empty with an engine warning makes the stage 'failed'
+    (some frames) or 'failed' (all frames) and is named, so a silent empty result is never presented as a finding."""
+    frames = res.get("frames") or {}
+    failed = res.get("failed") or {}
+    read = sum(1 for rows in frames.values() if rows)
+    missing = max(0, n_frames - len(frames) - len(failed))
+    st = {"frames": n_frames, "frames_with_text": read, "budget_seconds": budget, "seconds": res.get("seconds"),
+          "frames_failed": len(failed) + missing, "warnings": (res.get("warnings") or [])[:5]}
+    if failed or missing:
+        st["status"] = "failed"
+        st["detail"] = "; ".join(f"{k}: {v}" for k, v in list(failed.items())[:3]) or f"{missing} keyframe(s) were not read"
+    elif read == 0:
+        st["status"] = "no-text"
+        st["detail"] = "the engine ran on every keyframe without an error and found no text"
+    else:
+        st["status"] = "ok"
+    return st
+
+
+def ocr_notice(st: dict) -> str:
+    if st["status"] == "failed":
+        return (f"STAGE FAILED: OCR did not complete ({st.get('detail', '')}; {st.get('frames_failed', st.get('frames'))} of "
+                f"{st['frames']} keyframes; time budget {st.get('budget_seconds')} s). On-screen text is NOT checked: this is a failure of the "
+                "stage, not a finding that the video has no text. Run it again when the machine is idle.")
+    if st["status"] == "no-text":
+        return (f"OCR ran on {st['frames']} keyframes without an error and found no on-screen text. That is a result only for these "
+                "keyframes: text that appears between them is not seen.")
+    return ""
+
+
 def zone(yc: float, h: float) -> str:
     rel = yc / h if h else 0
     if rel < 0.12:
@@ -984,17 +1034,23 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
     if raw.is_file():
         raw.unlink()  # an intermediate file written by this run; the hashes are in the report
     items: list = []
+    stages: dict = {}
     if frames and ocr and have("rapidocr"):
-        res, why = run_worker("ocr", [work], folder / "ocr.json", run, timeout=1800)
+        budget = ocr_budget(len(frames), env_)
+        res, why = run_worker("ocr", [work], folder / "ocr.json", run, timeout=budget)
         if res is None:
-            notices.append("OCR failed: " + why)
+            stages["ocr"] = {"status": "failed", "frames": len(frames), "budget_seconds": budget, "detail": why}
         else:
             for ln in ocr_lines(frames, res.get("frames", {}), boxes):
                 s, e = _span(ln["first"], ln["last"], times, cuts)
                 items.append({"text": ln["text"], "start": round(s, 2), "end": round(e, 2), "source": f"ocr {ln['zone']}",
                               "zone": ln["zone"], "frames": ln["frames"], "score": round(ln["score"], 3)})
+            stages["ocr"] = ocr_stage(res, len(frames), budget)
+        if stages["ocr"]["status"] != "ok":
+            notices.append(ocr_notice(stages["ocr"]))
     elif frames and ocr:
         notices.append(NOTICE["rapidocr"])
+        stages["ocr"] = {"status": "skipped", "frames": len(frames), "detail": "rapidocr not installed"}
     transcript = None
     if pr.get("audio") and transcribe and have("faster-whisper"):
         model = whisper_model or env_.get("FNBF_WHISPER_MODEL") or "small"
@@ -1048,7 +1104,7 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
     for f in frames:
         f.pop("gray", None)
     quotes = [c["quote"] for c in sorted(claims, key=lambda c: -len(c.get("hints") or [])) if c.get("claim_type") == "QUOTE" and c.get("quote")]
-    media.update(meta=meta, duration=duration, cuts=cuts, audio_events=aud, edits=len(edits), keyframes=frames,
+    media.update(stages=stages, meta=meta, duration=duration, cuts=cuts, audio_events=aud, edits=len(edits), keyframes=frames,
                  overlays=boxes, ocr_lines=len([i for i in items if i["source"].startswith("ocr")]),
                  transcript=({"language": transcript.get("language"), "segments": len(transcript.get("segments", [])),
                               "model": transcript.get("model")} if transcript else None),
