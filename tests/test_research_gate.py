@@ -769,6 +769,26 @@ class FetchTests(unittest.TestCase):
             out = eng.fetch_results(q["query"], limit=5)
             self.assertEqual([o["source"] for o in out], ["S1", "S2"])
 
+    def test_results_fetch_keeps_the_kind_so_gaps_can_count_a_primary_source(self):
+        import contextlib
+        import io
+        tmp, st, eng, _ = mini_run({})
+        with tmp:
+            http = lambda u: {"status": 200, "headers": {"content-type": "text/html"}, "url": u,
+                              "body": f"<p>{LOREM * 3} {u}</p>".encode()}
+            eng.http_get = http
+            q = eng.run_query("topic words", results=[{"url": "https://a.example/1", "title": "t", "snippet": "fine"}])
+            out = eng.fetch_results(q["query"], limit=5, kind="primary")
+            self.assertEqual(st.source_meta(out[0]["source"])["kind"], "primary")
+            # the command line passes --kind on for a query too
+            q2 = eng.run_query("other words", results=[{"url": "https://c.example/9", "title": "t", "snippet": "fine"}])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = cr.main(["fetch", "--run", str(st.root), "--query", q2["query"], "--kind", "secondary"], http_get=http)
+            self.assertEqual(code, 0)
+            sid = json.loads(buf.getvalue())["fetched"][0]["source"]
+            self.assertEqual(st.source_meta(sid)["kind"], "secondary")
+
 
 class EvidenceTests(unittest.TestCase):
     def ev(self, **kw):
