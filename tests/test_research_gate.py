@@ -797,6 +797,21 @@ class EvidenceTests(unittest.TestCase):
         e = cr.Engine(FX.store)
         return e.add_evidence(args["source"], args["claim"], args["span"], args.get("subq"))
 
+    def test_a_span_cut_inside_a_word_is_rejected_and_the_reason_says_so(self):
+        e = cr.Engine(FX.store)
+        for span, where in (("he bridge is 1,240 metres long and carries four lanes", "start"),
+                            ("The bridge is 1,240 metres long and carries four la", "end"),
+                            ("he bridge is 1,240 metres long and carries four la", "start and end")):
+            with self.assertRaises(cr.EvidenceRejected) as cm:
+                e.add_evidence(FX.sid["p01"], "c", span)
+            msg = str(cm.exception)
+            self.assertIn("not found verbatim", msg)
+            self.assertIn(f"its {where} falls in the middle of a word", msg)
+            self.assertIn("word boundary", msg)
+        with self.assertRaises(cr.EvidenceRejected) as cm:      # text that is not in the page at all keeps the plain message
+            e.add_evidence(FX.sid["p01"], "c", "The bridge is nine kilometres long and carries ten lanes.")
+        self.assertNotIn("middle of a word", str(cm.exception))
+
     def test_exact_and_normalised_spans_accepted(self):
         a = self.ev()
         self.assertEqual(a["source"], FX.sid["p01"])

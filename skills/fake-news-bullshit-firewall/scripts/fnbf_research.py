@@ -1196,6 +1196,10 @@ class Engine:
             self._known_subq(subq)
         loc = fnbf_store.find_verbatim(text, span)
         if loc is None:
+            cut = fnbf_store.span_cut_inside_word(text, span)
+            if cut:
+                raise EvidenceRejected(f"the span was not found verbatim in the stored text of {source}: its {cut} falls in the middle of a word, "
+                                       "and a span must begin and end on a word boundary; extend it to whole words")
             raise EvidenceRejected(f"the span was not found verbatim in the stored text of {source}")
         a, b = loc
         if check_injection:

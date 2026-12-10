@@ -181,6 +181,31 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
     return None
 
 
+def span_cut_inside_word(text: str, span: str) -> str:
+    """Why find_verbatim refused a span that does occur in the text: "start", "end" or "start and end" when the span begins or
+    ends in the middle of a word; "" when it does not occur at all (or occurs on word boundaries)."""
+    best = ""
+    for dehy in (True, False):
+        ns = normalize(span, dehy)
+        if not ns:
+            return ""
+        nt, _starts, _ends = normalize_with_map(text, dehy)
+        pos = 0
+        while True:
+            k = nt.find(ns, pos)
+            if k < 0:
+                break
+            end = k + len(ns)
+            left_ok = not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])
+            right_ok = not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])
+            if left_ok and right_ok:
+                return ""
+            best = best or ("start and end" if not left_ok and not right_ok else "start" if not left_ok else "end")
+            pos = k + 1
+    return best
+
+
+# --------------------------------------------------------------------------- file helpers
 # --------------------------------------------------------------------------- file helpers
 
 
