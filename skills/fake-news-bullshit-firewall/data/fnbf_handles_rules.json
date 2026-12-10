@@ -118,10 +118,13 @@
       "absence": [
         {"type": "json_field", "path": "query.users.0.missing", "exists": true, "when_status": [200]}
       ],
-      "presence": {"status": [200], "marker": {"type": "json_field", "path": "query.users.0.userid", "non_empty": true}},
+      "presence": {"status": [200], "marker": {"all_of": [
+        {"type": "json_field", "path": "query.users.0.userid", "non_empty": true},
+        {"type": "json_field", "path": "query.users.0.name", "equals_name": true}
+      ]}},
       "known_name": "MediaWiki_default",
       "verified": "2026-12-10",
-      "notes": "MediaWiki action API. Checks the local account of this wiki only (not the global account). Underscores and spaces are the same in a user name; the first letter is case-insensitive; a name that looks like an IP address cannot be an account."
+      "notes": "MediaWiki action API. Checks the local account of this wiki only (not the global account). Underscores and spaces are the same in a user name; the first letter is case-insensitive; a name that looks like an IP address cannot be an account. A record counts only when it has a user id and the returned name is the queried name (the name comparison was added after the last live check of 2026-12-10)."
     },
     {
       "id": "dockerhub",

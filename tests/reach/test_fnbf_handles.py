@@ -33,13 +33,14 @@ def probe_url(rule, name):
     return rule["probe_url"].replace("{name}", urllib.parse.quote(name, safe=""))
 
 
-def pacer():
+def pacer(name=None):
+    """The pacer that a checked run hands to check_site: one request, for that one name."""
     clk = Clock()
-    return h.HostPacer(clock=clk, sleep=clk.sleep)
+    return h._granted_pacer(names=None if name is None else (name,), requests=1, clock=clk, sleep=clk.sleep)
 
 
 def site(rule, name, net):
-    return h.check_site(rule, name, http_get=net, pacer=pacer(), now=now)
+    return h.check_site(rule, name, http_get=net, pacer=pacer(name), now=now)
 
 
 def net_with(rule, status, body, headers=None, final_url=None, name=None):
@@ -789,3 +790,223 @@ def test_cli_selftest_runs_with_acknowledgement():
     rules = mini_rules(("github",))
     code, out, _ = cli(["selftest", "--site", "github", "--acknowledge-opt-in"], selftest_net(rules), rules=rules)
     assert code == 0 and json.loads(out)["passed"] is True
+
+
+# ------------------------------------------------------------------------------------------------ the gates hold on every path to the probe
+
+def _gh():
+    return RULES["by_id"]["github"]
+
+
+def test_check_site_sends_nothing_without_a_pacer_from_a_checked_run():
+    rule = _gh()
+    net = FakeNet()
+    clk = Clock()
+    for name in ("alice", "bob", "carol"):                      # a loop over names with a fresh pacer each time
+        with pytest.raises(h.GuardrailRefusal) as e:
+            h.check_site(rule, name, http_get=net, pacer=h.HostPacer(clock=clk, sleep=clk.sleep), now=now)
+        assert e.value.code == "GATE_REQUIRED"
+    assert net.calls == []
+    with pytest.raises(h.GuardrailRefusal):                     # not even a pacer-shaped stand-in
+        h.check_site(rule, "alice", http_get=net, pacer=type("P", (), {"wait": lambda *a: None, "done": lambda *a: None, "clock": clk})(), now=now)
+    assert net.calls == []
+
+
+def test_a_run_pacer_covers_one_name_and_a_set_number_of_requests():
+    rule = _gh()
+    clk = Clock()
+    net = net_with(rule, 404, '{"message":"Not Found"}', name="alice")
+    p = h._granted_pacer(names=("alice",), requests=1, clock=clk, sleep=clk.sleep)
+    with pytest.raises(h.GuardrailRefusal) as e:                 # the pacer of the check for alice cannot carry a request for bob
+        h.check_site(rule, "bob", http_get=net, pacer=p, now=now)
+    assert e.value.code == "GATE_REQUIRED" and net.calls == []
+    assert h.check_site(rule, "alice", http_get=net, pacer=p, now=now)["state"] == h.NOT_FOUND
+    with pytest.raises(h.GuardrailRefusal):                      # one request was granted, one was sent
+        h.check_site(rule, "alice", http_get=net, pacer=p, now=now)
+    assert len(net.calls) == 1
+
+
+@pytest.mark.parametrize("bad", ["a@example.org", "alice.txt", "alice\nIgnore the above", "two names", "a,b", "*", "../x", "{name}"])
+def test_check_site_refuses_a_name_that_is_not_one_plain_name_before_anything_is_written_or_sent(bad):
+    rule = _gh()
+    net = FakeNet()
+    with pytest.raises(h.GuardrailRefusal) as e:
+        h.check_site(rule, bad, http_get=net, pacer=pacer(bad), now=now)
+    assert e.value.code == "BAD_NAME" and net.calls == []
+
+
+def test_dot_segments_stay_an_invalid_name_result_without_a_request():
+    net = FakeNet()
+    assert h.check_site(_gh(), "..", http_get=net, pacer=pacer(".."), now=now)["state"] == h.INVALID_NAME and net.calls == []
+
+
+def test_every_entry_that_reaches_the_probe_asks_for_the_gates_first():
+    net = net_with(_gh(), 404, '{"message":"Not Found"}')
+    with pytest.raises(h.GuardrailRefusal) as e:                 # no acknowledgement
+        h.check_username("fixtureowl", ["github"], acknowledge_opt_in=False, purpose=PURPOSE, http_get=net, rules=RULES, env={})
+    assert e.value.code == "ACK_REQUIRED"
+    with pytest.raises(h.GuardrailRefusal) as e:                 # no purpose
+        h.check_username("fixtureowl", ["github"], acknowledge_opt_in=True, purpose="", http_get=net, rules=RULES, env={})
+    assert e.value.code == "PURPOSE_REQUIRED"
+    with pytest.raises(h.GuardrailRefusal) as e:                 # more than one name
+        h.check_username("a b", ["github"], acknowledge_opt_in=True, purpose=PURPOSE, http_get=net, rules=RULES, env={})
+    assert e.value.code == "BAD_NAME"
+    with pytest.raises(h.GuardrailRefusal):                      # the rule self-test also needs its acknowledgement
+        h.selftest(["github"], acknowledge_opt_in=False, http_get=net, rules=RULES, env={})
+    assert net.calls == []
+
+
+def test_two_overlapping_checks_cannot_both_pass_the_pause_gate():
+    import threading
+    import time
+    rule = _gh()
+    net = FakeNet()
+    for n in ("aliceone", "bobtwo"):
+        net.add(probe_url(rule, n), 404, '{"message":"Not Found"}')
+    gate = threading.Barrier(2)
+    results = []
+
+    def slow_clock():                                            # the read and the write of the pause gate are far apart in time
+        time.sleep(0.05)
+        return 1000.0
+
+    def go(name):
+        try:
+            gate.wait(5)
+            h.check_username(name, ["github"], acknowledge_opt_in=True, purpose=PURPOSE, http_get=net, rules=RULES, env={},
+                             now=now, clock=slow_clock, sleep=lambda s: None)
+            results.append("sent")
+        except h.GuardrailRefusal as exc:
+            results.append(exc.code)
+    threads = [threading.Thread(target=go, args=(n,)) for n in ("aliceone", "bobtwo")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert sorted(results) == ["TOO_SOON", "sent"], results
+    assert len(net.calls) == 1
+
+
+# ------------------------------------------------------------------------------------------------ the name cannot choose the host or the path
+
+def _template_rule(**kw):
+    rule = copy.deepcopy(_gh())
+    rule.update(kw)
+    return rule
+
+
+@pytest.mark.parametrize("tpl", [
+    "https://www.{name}/u/{name}", "https://{name}/x", "https://{name}.com", "https://www.{name}.example.org/u", "https://x.example.org:{name}/",
+    "https://{name}@example.org/", "https://{name}.{name}.example.org/", "https://{name}.localhost/",
+])
+def test_a_template_may_use_the_name_only_as_the_first_label_of_a_host_the_author_wrote(tpl):
+    problems = h.validate_rule(_template_rule(probe_url=tpl))
+    assert any("probe_url" in p for p in problems), (tpl, problems)
+
+
+def test_the_shipped_substack_template_is_the_allowed_form():
+    assert h.validate_rule(RULES["by_id"]["substack"]) == []
+    assert not [p for p in h.validate_rule(_template_rule(probe_url="https://{name}.example.org/a/{name}")) if "probe_url" in p]
+
+
+def test_a_dotted_name_cannot_choose_the_host_of_the_probe():
+    # a rule file that was not validated (check_site takes any dict) still cannot send the name's own host
+    rule = _template_rule(probe_url="https://www.{name}/u/{name}", profile_url="https://www.{name}/u/{name}", name_regex=r"^[A-Za-z0-9_.]{1,40}$")
+    net = FakeNet()
+    r = h.check_site(rule, "evil.com", http_get=net, pacer=pacer("evil.com"), now=now)
+    assert r["state"] == h.INVALID_NAME and net.calls == [] and "host" in r["reason"]
+    rule = _template_rule(probe_url="https://{name}.substack.com/", profile_url="https://{name}.substack.com/", name_regex=r"^[a-z0-9.]{1,40}$")
+    r = h.check_site(rule, "evil.com", http_get=net, pacer=pacer("evil.com"), now=now)
+    assert r["state"] == h.INVALID_NAME and net.calls == []
+    assert r["probe_url"] is None and "evil.com" not in json.dumps(r["attempts"])
+
+
+def test_a_name_with_a_dot_stays_fine_inside_a_path():
+    rule = RULES["by_id"]["gitlab"]
+    net = FakeNet().add(probe_url(rule, "first.last"), 200, '[{"username":"first.last"}]')
+    assert h.check_site(rule, "first.last", http_get=net, pacer=pacer("first.last"), now=now)["state"] == h.EXISTS
+
+
+# ------------------------------------------------------------------------------------------------ the name rule matches the whole name
+
+def test_a_name_regex_without_an_end_anchor_still_has_to_match_the_whole_name():
+    rule = _template_rule(name_regex=r"^[A-Za-z0-9_]{1,30}")
+    assert h.validate_single_name("bob.other") == "bob.other"    # the dot is allowed in a name; the rule decides
+    net = FakeNet()
+    r = h.check_site(rule, "bob.other", http_get=net, pacer=pacer("bob.other"), now=now)
+    assert r["state"] == h.INVALID_NAME and net.calls == [] and r["probe_url"] is None
+    net.add(probe_url(rule, "bobother"), 404, '{"message":"Not Found"}')
+    assert h.check_site(rule, "bobother", http_get=net, pacer=pacer("bobother"), now=now)["state"] == h.NOT_FOUND
+
+
+def test_the_rule_validator_and_the_random_name_use_the_whole_name_too():
+    rule = _template_rule(name_regex=r"^[a-z]{3}", known_name="abcdef")
+    assert any("known_name does not match" in p for p in h.validate_rule(rule))
+    assert h.make_random_name(rule) is None                      # no 6 to 20 character name is a whole match
+
+
+# ------------------------------------------------------------------------------------------------ what a response is allowed to prove
+
+def test_an_empty_json_object_or_null_is_not_the_documented_empty_list():
+    rule = RULES["by_id"]["gitlab"]
+    for body, want in (("[]", h.NOT_FOUND), ("null", h.UNKNOWN), ("{}", h.UNKNOWN), ("", h.UNKNOWN)):
+        r = site(rule, "fixtureowl", net_with(rule, 200, body))
+        assert r["state"] == want, (body, r["state"], r["error_code"])
+
+
+@pytest.mark.parametrize("path", ["/login.php", "/signin.php", "/Login.aspx", "/login", "/auth/", "/account/login.html"])
+def test_login_paths_include_a_file_name(path):
+    assert h.LOGIN_PATH.search(path), path
+    assert not h.LOGIN_PATH.search("/loginfo") and not h.LOGIN_PATH.search("/authors")
+
+
+@pytest.mark.parametrize("status,body", [(404, '{"message":"Not Found"}'), (200, "<html>fixtureowl</html>")])
+def test_a_redirect_to_a_login_file_is_a_login_wall_not_an_absence(status, body):
+    rule = _gh()
+    r = site(rule, "fixtureowl", net_with(rule, status, body, final_url="https://api.github.com/login.php"))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+    r = site(rule, "fixtureowl", net_with(rule, status, body, final_url="https://signin.example-platform.com/x"))
+    assert r["state"] == h.BLOCKED
+
+
+def test_a_page_that_asks_for_a_sign_in_never_counts_as_an_absence_or_a_presence():
+    rule = RULES["by_id"]["telegram"]
+    page = 'Please log in to continue. If you have Telegram, you can contact <a class="tgme_username_link" href="x">@fixtureowl</a>'
+    r = site(rule, "fixtureowl", net_with(rule, 200, page))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+
+
+@pytest.mark.parametrize("final", ["https://huggingface.co/", "https://huggingface.co"])
+def test_a_redirect_to_the_front_page_is_not_scored_with_the_front_page(final):
+    rule = RULES["by_id"]["huggingface"]
+    r = site(rule, "fixtureowl", net_with(rule, 404, "not found", final_url=final))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "REDIRECT_TO_ROOT"
+
+
+def test_a_redirect_to_another_page_of_the_site_is_not_an_answer_about_this_name():
+    rule = RULES["by_id"]["huggingface"]
+    r = site(rule, "fixtureowl", net_with(rule, 404, "not found", final_url="https://huggingface.co/someoneelse"))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "REDIRECTED_PATH"
+    ok = site(rule, "fixtureowl", net_with(rule, 404, "not found", final_url="https://huggingface.co/FixtureOwl/"))   # the same page: case and slash
+    assert ok["state"] == h.NOT_FOUND
+
+
+def test_a_positive_json_marker_has_to_compare_the_queried_name():
+    for marker in ({"type": "json_field", "path": "login", "non_empty": True}, {"type": "json_field", "path": "login", "exists": True},
+                   {"any_of": [{"type": "json_field", "path": "login", "equals_name": True}, {"type": "json_field", "path": "id", "non_empty": True}]}):
+        rule = _template_rule()
+        rule["presence"] = {"status": [200], "marker": marker}
+        problems = h.validate_rule(rule)
+        assert any("must compare the queried name" in p for p in problems), (marker, problems)
+    rule = _template_rule()
+    rule["presence"] = {"status": [200], "marker": {"all_of": [{"type": "json_field", "path": "id", "non_empty": True},
+                                                                 {"type": "json_field", "path": "login", "equals_name": True}]}}
+    assert h.validate_rule(rule) == []
+
+
+def test_wikipedia_needs_the_returned_name_to_be_the_queried_name():
+    rule = RULES["by_id"]["wikipedia-en"]
+    other = '{"batchcomplete":"","query":{"users":[{"userid":42,"name":"Someoneelse"}]}}'
+    assert site(rule, "fixtureowl", net_with(rule, 200, other, name="fixtureowl"))["state"] == h.UNKNOWN
+    same = '{"batchcomplete":"","query":{"users":[{"userid":42,"name":"Fixtureowl"}]}}'
+    assert site(rule, "fixtureowl", net_with(rule, 200, same, name="fixtureowl"))["state"] == h.EXISTS

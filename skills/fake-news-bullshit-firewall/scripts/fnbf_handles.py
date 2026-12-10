@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -87,7 +88,9 @@ STRONG_BLOCK_TEXT = ("just a moment", "checking your browser", "attention requir
                      "/__challenge/", "px-captcha", "cf-chl-", "request blocked", "bot verification", "incapsula incident")
 WEAK_BLOCK_TEXT = ("captcha", "access denied", "blocked")    # only trusted on small pages
 WEAK_BLOCK_MAX_BODY = 20_000
-LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(/|$|\?)", re.I)
+LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
+LOGIN_TEXT = ("sign in to continue", "log in to continue", "please log in", "please sign in", "you must be logged in",
+              "you need to be logged in", "sign in to view", "log in to view")     # a page that asks the visitor to sign in is not an answer about the account
 
 _AUTOMATION_ENV = ("CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "TRAVIS")
 _PURPOSE_REFUSED = re.compile(
@@ -217,6 +220,10 @@ def _check_url_template(tpl, label, problems):
         problems.append(f"{label}: credentials in the URL")
     if not _is_public_host(p.hostname or ""):
         problems.append(f"{label}: host is not a public DNS name")
+    netloc = urllib.parse.urlsplit(tpl).netloc
+    if "{name}" in netloc:     # a name may only be the first label of a host the rule author wrote: {name}.example.org, never the host itself
+        if netloc.count("{name}") != 1 or not netloc.startswith("{name}.") or not _is_public_host(netloc[len("{name}."):]):
+            problems.append(f"{label}: {{name}} in the host must be exactly its first label, as in {{name}}.example.org")
 
 
 def _check_signal(sig, label, problems, *, absence: bool):
@@ -258,19 +265,30 @@ def _check_signal(sig, label, problems, *, absence: bool):
             problems.append(f"{label}: 'when_status' may not contain a block or server-error status")
 
 
-def _check_marker(m, label, problems):
-    if isinstance(m, dict) and "any_of" in m:
-        items = m["any_of"]
-        if not (isinstance(items, list) and items):
-            problems.append(f"{label}: any_of must be a non-empty list")
+def _names_the_account(m) -> bool:
+    """True when a leaf marker compares the queried name (the field equals the name, or equals text built from it)."""
+    return isinstance(m, dict) and m.get("type") == "json_field" and (bool(m.get("equals_name")) or "{name}" in str(m.get("equals", "")))
+
+
+def _check_marker(m, label, problems, *, named=False):
+    """``named`` is True inside an all_of group that already holds a member comparing the queried name."""
+    for combo in ("any_of", "all_of"):
+        if isinstance(m, dict) and combo in m:
+            items = m[combo]
+            if not (isinstance(items, list) and items):
+                problems.append(f"{label}: {combo} must be a non-empty list")
+                return
+            here = named or (combo == "all_of" and any(_names_the_account(x) for x in items))
+            for i, sub in enumerate(items):
+                _check_marker(sub, f"{label}.{combo}[{i}]", problems, named=here)
             return
-        for i, sub in enumerate(items):
-            _check_marker(sub, f"{label}.any_of[{i}]", problems)
-        return
     if isinstance(m, dict) and m.get("type") in ("status", "redirect"):
         problems.append(f"{label}: a positive marker must come from the page body, not from status or redirect")
         return
     _check_signal(m, label, problems, absence=False)
+    if isinstance(m, dict) and m.get("type") == "json_field" and not named and not _names_the_account(m):
+        problems.append(f"{label}: a positive JSON marker must compare the queried name (equals_name), "
+                        "or the record of another account would count as this one")
 
 
 def validate_rule(rule) -> list[str]:
@@ -325,7 +343,7 @@ def validate_rule(rule) -> list[str]:
     kn = rule.get("known_name")
     try:
         validate_single_name(kn)
-        if rx is not None and not rx.match(kn):
+        if rx is not None and not rx.fullmatch(kn):
             problems.append(f"{lbl}: known_name does not match its own name_regex")
         if kn in (rule.get("reserved_names") or []):
             problems.append(f"{lbl}: known_name is a reserved name")
@@ -480,7 +498,7 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
     if j is _MISSING:
         return False
     if t == "json_empty":
-        return j is None or j == [] or j == {}
+        return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
     v = _jget(j, sig["path"])
     if sig.get("exists"):
         return v is not _MISSING
@@ -501,6 +519,8 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
 def _marker_hit(marker: dict, ctx: _Ctx) -> bool:
     if "any_of" in marker:
         return any(_marker_hit(m, ctx) for m in marker["any_of"])
+    if "all_of" in marker:
+        return all(_marker_hit(m, ctx) for m in marker["all_of"])
     return _signal_hit(marker, ctx)
 
 
@@ -508,6 +528,8 @@ def describe_signal(sig: dict) -> str:
     """Fixed wording for a rule signal (never page content)."""
     if "any_of" in sig:
         return " or ".join(describe_signal(s) for s in sig["any_of"])
+    if "all_of" in sig:
+        return " and ".join(describe_signal(s) for s in sig["all_of"])
     t = sig.get("type")
     if t == "status":
         return "HTTP " + "/".join(str(v) for v in sig["values"])
@@ -517,7 +539,7 @@ def describe_signal(sig: dict) -> str:
     if t == "body_equals":
         return f"body equal to {sig['value']}"
     if t == "json_empty":
-        return "empty JSON result"
+        return "empty JSON list"
     if t == "redirect":
         return f"redirect to {sig['final_url_regex']}"
     if t == "json_field":
@@ -542,6 +564,12 @@ def _allowed_hosts(rule: dict, name: str) -> set[str]:
     hosts = {_host(_fill(rule["profile_url"], name)), _host(_fill(rule["probe_url"], name))}
     hosts.update(h.lower() for h in rule.get("allowed_hosts", []))
     return {h for h in hosts if h}
+
+
+def _same_path(a: str, b: str) -> bool:
+    """Whether two URL paths name the same page (a trailing slash, letter case and percent-encoding do not matter)."""
+    norm = lambda x: urllib.parse.unquote(x or "").rstrip("/").casefold()  # noqa: E731
+    return norm(a) == norm(b)
 
 
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
@@ -577,16 +605,23 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     req_path = urllib.parse.urlsplit(request_url).path
     fin = urllib.parse.urlsplit(resp.url)
     if fh and fh not in _allowed_hosts(rule, name):
-        if fh.startswith(("consent.", "accounts.", "login.")) or LOGIN_PATH.search(fin.path):
+        if fh.startswith(("consent.", "accounts.", "login.", "signin.", "sign-in.")) or LOGIN_PATH.search(fin.path):
             return out(BLOCKED, "CONSENT_OR_LOGIN_WALL", f"redirected to {fh}: a consent or login page")
         return out(UNKNOWN, "OFF_SITE_REDIRECT", f"the request ended on {fh}, outside this site's own hosts")
     if LOGIN_PATH.search(fin.path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
+    if req_path.strip("/") and not fin.path.strip("/"):
+        return out(UNKNOWN, "REDIRECT_TO_ROOT", "the request was redirected to the site's front page; its answer says nothing about this account")
+    if not _same_path(fin.path, req_path):
+        return out(UNKNOWN, "REDIRECTED_PATH", "the request was redirected to another page of the site (possibly another account); "
+                                               "its answer says nothing about this name")
     if status >= 500:
         if _block_text(ctx):
             return out(BLOCKED, "CHALLENGE_PAGE", f"HTTP {status} with a challenge page")
         return out(UNKNOWN, "UPSTREAM_5XX", f"HTTP {status}: the site had a server error; this is not evidence about the account")
 
+    if ctx.json is _MISSING and any(m in ctx.lower[:200_000] for m in LOGIN_TEXT):
+        return out(BLOCKED, "LOGIN_REQUIRED", "the page asks the visitor to sign in; this is not evidence about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
     absent_sig = next((s for s in rule["absence"] if _signal_hit(s, ctx)), None)
@@ -622,6 +657,7 @@ class HostPacer:
         self.host_delay, self.request_delay, self.clock, self.sleep = host_delay, request_delay, clock, sleep
         self._last_host: dict[str, float] = {}
         self._last_any: float | None = None
+        self._grant: _Grant | None = None       # only a checked run hands this out (see _granted_pacer); without it nothing is sent
 
     def wait(self, host: str) -> None:
         now = self.clock()
@@ -637,6 +673,22 @@ class HostPacer:
         t = self.clock()
         self._last_host[host] = t
         self._last_any = t
+
+
+class _Grant:
+    """The right to send a few requests: for which names (None = names of the rules themselves) and how many."""
+    __slots__ = ("names", "left")
+
+    def __init__(self, names, requests):
+        self.names, self.left = names, requests
+
+
+def _granted_pacer(*, names, requests, clock, sleep) -> HostPacer:
+    """The pacer of one run that already passed its gates. ``check_site`` sends nothing through any other pacer, so a loop
+    over names or sites cannot reach the network without the opt-in, the purpose, one name and the pause between checks."""
+    pacer = HostPacer(clock=clock, sleep=sleep)
+    pacer._grant = _Grant(None if names is None else frozenset(names), requests)
+    return pacer
 
 
 def _utc(now) -> str:
@@ -660,8 +712,16 @@ def _error_code_of(exc: BaseException) -> str:
     return "NETWORK_ERROR"
 
 
+def _shape(url: str) -> tuple:
+    """What a rule template fixes about an address: the scheme, the number of dots in the host and of slashes in the path.
+    A name cannot change it: a dot in a name must not turn one label of the host into two, or choose the host."""
+    sample = urllib.parse.urlsplit(url.replace("{name}", "example"))
+    return sample.scheme, (sample.hostname or "").count("."), sample.path.count("/")
+
+
 def check_site(rule: dict, name: str, *, http_get, pacer: HostPacer, now=None) -> dict:
-    """Check one name on one site with at most one request. Never raises for a site problem."""
+    """Check one name on one site with at most one request. Never raises for a site problem. It sends only through the
+    pacer of a checked run (check_username or selftest); any other pacer is refused with GATE_REQUIRED before a request."""
     base = {"site_id": rule["id"], "site": rule["site"], "state": UNKNOWN, "url": None, "probe_url": None,
             "method": rule.get("method"), "checked_at": _utc(now), "access": ACCESS, "attempts": [],
             "error_code": None, "reason": "", "evidence": None, "rule_verified": rule.get("verified") or rule.get("observed")}
@@ -669,8 +729,10 @@ def check_site(rule: dict, name: str, *, http_get, pacer: HostPacer, now=None) -
         base.update(state=UNKNOWN, error_code="CANNOT_CHECK_WITHOUT_LOGIN",
                     reason=f"cannot be checked without login ({rule['reason_code']}): {rule['reason']}")
         return finish(base, name)
+    if name not in (".", "..") and validate_single_name(name) != name:     # the same single-name rule as the run itself; a refusal here sends and prints nothing
+        raise GuardrailRefusal("BAD_NAME", "pass the one exact account name, as validated")
     rx = re.compile(rule["name_regex"])
-    if name in (".", "..") or name in rule.get("reserved_names", []) or not rx.match(name):
+    if name in (".", "..") or name in rule.get("reserved_names", []) or not rx.fullmatch(name):
         why = ("a dot path segment" if name in (".", "..")
                else "a reserved path on this site" if name in rule.get("reserved_names", [])
                else f"does not match the site's name rule {rule['name_regex']}")
@@ -679,7 +741,16 @@ def check_site(rule: dict, name: str, *, http_get, pacer: HostPacer, now=None) -
     q = _quote(name)
     profile = rule["profile_url"].replace("{name}", q)
     probe = rule["probe_url"].replace("{name}", q)
+    if any(_shape(tpl) != _shape(url) for tpl, url in ((rule["profile_url"], profile), (rule["probe_url"], probe))):
+        base.update(state=INVALID_NAME, error_code="INVALID_NAME",
+                    reason="the name would change the host or the path of the address the rule describes (a dot in a host name); no request was made")
+        return finish(base, name)
     base.update(url=profile, probe_url=probe)
+    grant = getattr(pacer, "_grant", None)
+    if not isinstance(grant, _Grant) or grant.left < 1 or (grant.names is not None and name not in grant.names):
+        raise GuardrailRefusal("GATE_REQUIRED", "a request goes out only inside check_username or selftest, which first ask for the "
+                                                "opt-in, a stated purpose, exactly one name and the pause between checks; nothing was sent")
+    grant.left -= 1
     host = _host(probe)
     pacer.wait(host)
     t0 = pacer.clock()
@@ -749,6 +820,7 @@ def render_sentence(r: dict, name: str) -> str:
 # =================================================================================================
 
 _PROCESS = {"last_name_check": None}
+_PROCESS_LOCK = threading.Lock()
 
 
 def _reset_process_state_for_tests() -> None:
@@ -775,13 +847,14 @@ def check_username(name, sites, *, acknowledge_opt_in, purpose, http_get, rules=
     purpose = validate_purpose(purpose)
     rules = rules or load_rules()
     chosen = select_sites(sites, rules)
-    last = _PROCESS["last_name_check"]
-    t_now = clock()
-    if last is not None and t_now - last < MIN_NAME_INTERVAL:
-        raise GuardrailRefusal("TOO_SOON", f"a second username check within {int(MIN_NAME_INTERVAL)} seconds in one process is "
-                                           "refused: one name per call, and no loops")
-    _PROCESS["last_name_check"] = t_now
-    pacer = HostPacer(clock=clock, sleep=sleep)
+    with _PROCESS_LOCK:          # the read and the write are one step, so two overlapping calls cannot both pass
+        last = _PROCESS["last_name_check"]
+        t_now = clock()
+        if last is not None and t_now - last < MIN_NAME_INTERVAL:
+            raise GuardrailRefusal("TOO_SOON", f"a second username check within {int(MIN_NAME_INTERVAL)} seconds in one process is "
+                                               "refused: one name per call, and no loops")
+        _PROCESS["last_name_check"] = t_now
+    pacer = _granted_pacer(names=(name,), requests=len(chosen), clock=clock, sleep=sleep)
     results, stop = [], False
     for rule in chosen:
         if stop:
@@ -816,7 +889,7 @@ def make_random_name(rule: dict, rng=None) -> str | None:
     for length in (20, 15, 12, 8, 6):
         for _ in range(8):
             cand = rng.choice("abcdefghijklmnopqrstuvwxyz") + "".join(rng.choice(alphabet) for _ in range(length - 1)) + suffix
-            if rx.match(cand) and cand not in rule.get("reserved_names", []):
+            if rx.fullmatch(cand) and cand not in rule.get("reserved_names", []):
                 return cand
     return None
 
@@ -831,7 +904,7 @@ def selftest(site_ids, *, acknowledge_opt_in, http_get, rules=None, env=None, no
     _need_fetcher(http_get)
     rules = rules or load_rules()
     chosen = select_sites(site_ids, rules, limit=MAX_SELFTEST_SITES)
-    pacer = HostPacer(clock=clock, sleep=sleep)
+    pacer = _granted_pacer(names=None, requests=2 * len(chosen), clock=clock, sleep=sleep)     # the names are the rules' own: a random one and the known one
     out = []
     for rule in chosen:
         item = {"site_id": rule["id"], "site": rule["site"], "passed": False, "problems": []}
