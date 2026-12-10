@@ -14,7 +14,7 @@ Output folder: `$FNBF_HOME/checks/<stamp>_<slug>/` (default `~/.fnbf`) with `rep
 | Status | Exit | Meaning |
 |---|---|---|
 | OK | 0 | text read; draft report written |
-| REFUSED | 2 | not a public http(s) page (other scheme, credentials in the URL, private or loopback address, localhost) |
+| REFUSED | 2 | not a public http(s) page (other scheme, credentials in the URL, localhost, or an address that is not globally routable: private, loopback, link-local, carrier-grade NAT 100.64.0.0/10, IPv4-mapped, NAT64, 6to4, Teredo). A refusal at the robots.txt step refuses the whole fetch |
 | DISALLOWED_BY_ROBOTS | 4 | the site's robots.txt disallows the path for FNBF (or for *); the page is not fetched |
 | BLOCKED_BY_SITE | 4 | login wall, paywall, CAPTCHA or bot check; no claims are produced and nothing is bypassed |
 | UNREACHABLE | 5 | DNS or connection failure, HTTP 4xx/5xx other than the blocking codes, timeout |
@@ -27,8 +27,10 @@ in `limitations`: paste the text (`fnbf.py check <url> --file article.txt`) or a
 ## Fetching
 
 Plain HTTP GET, no cookies kept, user agent `Mozilla/5.0 (compatible; FNBF/0.3; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)`,
-3 MB limit, gzip handled, charset from the header or the page. At every redirect hop the address is checked again (DNS) and a
-private, loopback or link-local target is refused; at most 5 redirects.
+3 MB limit, gzip handled, charset from the header or the page. One address guard (`fnbf_netguard.py`) serves every network path: the host is
+resolved once, the connection is made to an address that was just checked (so a name that changes its answer cannot redirect it), and every
+resolved address must be globally routable. Every redirect hop (at most 5) goes through the same check at connect time, proxy variables from the
+environment are ignored, and the video downloader runs behind a loopback proxy that applies the same rule to its own lookups and redirects.
 
 Block detection (heuristics, written to be cautious): HTTP 401, 402, 403, 429 and 451; CAPTCHA widgets and challenge pages
 (reCAPTCHA, hCaptcha, Turnstile, "Just a moment...", "verify you are human"); a redirect to a login path; a sign-in form on a short
@@ -39,7 +41,8 @@ miss would cost a wrong report, so the detector leans towards blocking.
 ## robots.txt (respected by default)
 
 Before the page, FNBF reads `/robots.txt` of the host and obeys the rules for the token `FNBF` (else `*`). A 2xx answer: the rules apply; a 4xx
-answer: there are no rules; a 5xx answer or no answer: the page fetch decides (a site that is down fails there too) and the report notes it. A
+answer: there are no rules; a 5xx answer or no answer: the page fetch decides (a site that is down fails there too) and the report notes it; a
+refusal by the address guard is not "no answer": the whole fetch is REFUSED. A
 disallowed path ends in DISALLOWED_BY_ROBOTS: no page fetch and no archive copy. `--ignore-robots` is an explicit opt-in for one run (for
 example when the publisher has allowed it); the report says robots.txt was not consulted. It never covers logins, paywalls or CAPTCHAs.
 Pasted text (`--text`, `--file`) involves no fetch, so robots.txt does not apply. Search and data APIs (Phase 2) are called through their
