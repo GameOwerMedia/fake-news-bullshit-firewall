@@ -93,6 +93,14 @@ def test_plain_get_returns_the_final_response():
     assert log[0]["path"] == "/a?b=1" and log[0]["ip"] == "93.184.216.34" and log[0]["headers"]["User-Agent"] == "t/1" and r.truncated is False
 
 
+def test_non_ascii_path_and_query_are_percent_encoded_before_the_request():
+    # http.client encodes the request line as ASCII: a raw non-ASCII path used to end in UnicodeEncodeError
+    f, log = fetcher([FakeResponse(200, [], b"x")])
+    f("https://example.com/Zażółć/gęślą?q=żółw&a=b%20c", "GET", {})
+    assert log[0]["path"] == "/Za%C5%BC%C3%B3%C5%82%C4%87/g%C4%99%C5%9Bl%C4%85?q=%C5%BC%C3%B3%C5%82w&a=b%20c"
+    assert log[0]["path"].isascii()
+
+
 def test_only_get_and_head():
     f, log = fetcher([])
     for m in ("POST", "PUT", "DELETE", "CONNECT"):
