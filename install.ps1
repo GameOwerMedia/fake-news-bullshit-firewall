@@ -1,6 +1,7 @@
 # FNBF one-line installer for Windows (PowerShell 5.1 or 7). Detects the AI agents on this machine and wires FNBF into them.
 #   irm https://raw.githubusercontent.com/GameOwerMedia/fake-news-bullshit-firewall/main/install.ps1 | iex
 #   .\install.ps1 --agents claude,cursor --project .      (from a clone; options go to fnbf_install.py, --dry-run changes nothing)
+# This script never calls `exit`, so it is safe to run with "irm | iex" in your own session.
 # With "irm | iex" set options first:  $env:FNBF_INSTALL_ARGS = "--agents all"
 $ErrorActionPreference = 'Stop'
 $RepoUrl   = if ($env:FNBF_REPO_URL) { $env:FNBF_REPO_URL } else { 'https://github.com/GameOwerMedia/fake-news-bullshit-firewall' }
@@ -18,7 +19,7 @@ function Find-Python {
 }
 
 $py = Find-Python
-if (-not $py) { Write-Error 'FNBF needs Python 3.11 or newer (py, python or python3 not found or too old).'; exit 1 }
+if (-not $py) { throw 'FNBF needs Python 3.11 or newer (py, python or python3 not found or too old).' }
 
 $selfDir = if ($PSScriptRoot) { $PSScriptRoot } else { $null }
 if ($selfDir -and (Test-Path (Join-Path $selfDir $Installer))) {
@@ -46,4 +47,6 @@ if ($env:FNBF_INSTALL_ARGS) { $extra += $env:FNBF_INSTALL_ARGS -split '\s+' | Wh
 $extra += $args
 $pyRest = @($py | Select-Object -Skip 1)
 & $py[0] @pyRest (Join-Path $src $Installer) @extra
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+# No `exit` here: with `irm | iex` it would close the user's own shell. Report failure as an error instead.
+if ($code -ne 0) { throw "The FNBF installer failed (exit code $code)." }

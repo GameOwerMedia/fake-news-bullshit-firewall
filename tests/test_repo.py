@@ -141,6 +141,14 @@ class HygieneTests(unittest.TestCase):
             self.assertIsNone(pat.search(p.read_text(encoding="utf-8", errors="replace")), p)
 
 
+class InstallerTests(unittest.TestCase):
+    def test_powershell_installer_never_exits_the_users_shell(self):
+        # `irm .../install.ps1 | iex` runs in the caller's session: a bare `exit` would close their terminal.
+        for n, line in enumerate((ROOT / "install.ps1").read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            self.assertIsNone(re.search(r"(^|[;{(]\s*)exit", code), f"install.ps1 line {n} calls exit: {line.strip()}")
+
+
 class PublicWordingTests(unittest.TestCase):
     """A neutral public voice: no author-internal vocabulary, no private tool names, no real people in fixtures.
     The words are built from pieces so that this file does not trip its own check."""
