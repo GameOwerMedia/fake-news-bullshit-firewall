@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """fnbf - Fake News Bullshit Firewall: engine entry point.
 
-Skeleton release 0.1: everything here is offline and deterministic. The research itself (finding
-primary sources, reading pages, judging) is done by the agent following SKILL.md; this CLI gives it
-the mechanical tools: claim candidates, the report schema, validation, the BULLSHIT LEVEL and the
-rendered report. The pattern (one script, subcommands, report.json + report.md, state in a home
-folder) mirrors the sibling AI Influencer Bullshit Firewall; no code is imported from it.
+The research itself (finding primary sources, reading pages, judging) is done by the agent following
+SKILL.md; this CLI gives it the mechanical tools: claim candidates, the report schema, validation, the
+BULLSHIT LEVEL, the rendered report, public-page and media intake, evidence leads and cross-examination.
+The pattern (one script, subcommands, report.json + report.md, state in a home folder) mirrors the sibling
+AI Influencer Bullshit Firewall; no code is imported from it.
 
   fnbf.py doctor                         what is installed, where state lives, optional integrations
   fnbf.py aibf signals|fetch|repo|doctor ...   optional: the sibling AIBF as an external CLI (FNBF_AIBF)
@@ -57,19 +57,36 @@ def home() -> Path:
     return Path(os.environ.get("FNBF_HOME") or (Path.home() / ".fnbf"))
 
 
+class CliError(Exception):
+    """A problem with the user's input or files: one clear line on stderr, exit code 2, no traceback."""
+
+
+def _read_file(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise CliError(f"cannot read {path}: {exc.strerror or type(exc).__name__}") from None
+
+
 def _read_text(a) -> str:
     if getattr(a, "file", None):
-        return Path(a.file).read_text(encoding="utf-8", errors="replace")
+        return _read_file(a.file)
     if getattr(a, "text", None):
         return a.text
-    raise SystemExit("give --text or --file")
+    raise CliError("give --text or --file")
 
 
 def _load(path: str) -> dict:
+    """A JSON object from a file: a missing file, bad JSON, absurd nesting or a non-object is a CliError."""
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SystemExit(f"cannot read {path}: {exc}")
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else (
+            "JSON nested too deeply" if isinstance(exc, RecursionError) else str(exc)[:160] or type(exc).__name__)
+        raise CliError(f"cannot read {path}: {why}") from None
+    if not isinstance(data, dict):
+        raise CliError(f"{path}: expected a JSON object, found a {type(data).__name__}")
+    return data
 
 
 def cmd_doctor(_a) -> int:
@@ -166,7 +183,11 @@ def cmd_validate(a) -> int:
 
 
 def cmd_level(a) -> int:
-    lv = fnbf_render.level(_load(a.report))
+    rep = _load(a.report)
+    errs = fnbf_schema.validate(rep)
+    if errs:
+        raise CliError(f"{a.report} is not a valid report ({len(errs)} problems; run: fnbf.py validate {a.report}): {errs[0]}")
+    lv = fnbf_render.level(rep)
     if a.json:
         print(json.dumps(lv, indent=1))
     else:
@@ -198,7 +219,7 @@ def cmd_check(a) -> int:
     if a.file and fnbf_media.is_media_target(file=a.file):
         media_file = a.file
     elif a.file:
-        text = Path(a.file).read_text(encoding="utf-8", errors="replace")
+        text = _read_file(a.file)
     elif a.text:
         text = a.text
     if not a.url and text is None and media_file is None:
@@ -396,7 +417,17 @@ def main(argv=None) -> int:
     p.add_argument("--opt-in", action="store_true", dest="opt_in"); p.add_argument("--subject"); p.set_defaults(fn=cmd_attribution)
     sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
     a = ap.parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except CliError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, MemoryError) as exc:
+        if os.environ.get("FNBF_DEBUG"):
+            raise
+        print(f"error: the input could not be processed ({type(exc).__name__}: {str(exc)[:160]}). "
+              "Set FNBF_DEBUG=1 for the traceback.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

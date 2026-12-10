@@ -46,23 +46,52 @@ class Node:
         return f"{self.attrs.get('class', '')} {self.attrs.get('id', '')}".strip()
 
     def text(self) -> str:
+        """Text of this subtree. Iterative: hostile markup can be nested far deeper than the recursion limit."""
         if self.dropped:
             return ""
-        return "".join(c if isinstance(c, str) else c.text() for c in self.children)
+        out: list[str] = []
+        stack = [iter(self.children)]
+        while stack:
+            for c in stack[-1]:
+                if isinstance(c, str):
+                    out.append(c)
+                elif not c.dropped:
+                    stack.append(iter(c.children))
+                    break
+            else:
+                stack.pop()
+        return "".join(out)
 
     def link_text_len(self) -> int:
         if self.dropped:
             return 0
-        if self.tag == "a":
-            return len(self.text())
-        return sum(c.link_text_len() for c in self.children if isinstance(c, Node))
+        total, stack = 0, [self]
+        while stack:
+            n = stack.pop()
+            if n.dropped:
+                continue
+            if n.tag == "a":
+                total += len(n.text())
+                continue
+            stack.extend(c for c in n.children if isinstance(c, Node))
+        return total
 
     def walk(self):
-        for c in self.children:
-            if isinstance(c, Node):
-                if not c.dropped:
+        """Every live descendant, document order, without recursion."""
+        stack = [iter(self.children)]
+        while stack:
+            for c in stack[-1]:
+                if isinstance(c, Node) and not c.dropped:
                     yield c
-                    yield from c.walk()
+                    stack.append(iter(c.children))
+                    break
+            else:
+                stack.pop()
+
+
+MAX_DEPTH = 64         # nesting deeper than this is flattened: a deeper element becomes a sibling of the deepest one
+MAX_NODES = 120_000    # elements beyond this are not built (their text stays with the parent): nothing legitimate needs them
+MAX_LD_NODES = 50_000  # JSON-LD objects looked at
 
 
 class _Tree(HTMLParser):
@@ -70,6 +99,8 @@ class _Tree(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.root = Node("root", {}, None)
         self.cur = self.root
+        self.depth = 0
+        self.nodes = 0
         self.metas: list[dict] = []
         self.links: list[dict] = []
         self.jsonld: list[str] = []
@@ -92,9 +123,15 @@ class _Tree(HTMLParser):
             self.jsonld.append("")
         if tag in VOID:
             return
+        self.nodes += 1
+        if self.nodes > MAX_NODES:
+            return   # no node: its text stays with the parent
+        if self.depth >= MAX_DEPTH and self.cur.parent is not None:
+            self.cur, self.depth = self.cur.parent, self.depth - 1   # flatten: the deepest element is closed implicitly
         n = Node(tag, a, self.cur)
         self.cur.children.append(n)
         self.cur = n
+        self.depth += 1
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -104,11 +141,12 @@ class _Tree(HTMLParser):
     def handle_endtag(self, tag):
         if tag in VOID:
             return
-        n = self.cur
-        while n is not None and n.tag != tag:
-            n = n.parent
-        if n is None or n.parent is None:
+        n, hops = self.cur, 0
+        while n is not None and n.tag != tag and hops <= MAX_DEPTH:
+            n, hops = n.parent, hops + 1
+        if n is None or n.parent is None or n.tag != tag:
             return  # stray end tag
+        self.depth -= hops + 1
         self.cur = n.parent
         if tag in ("title", "script"):
             self._in = None
@@ -231,14 +269,16 @@ def _iso(s: str) -> str:
 
 
 def _walk_ld(obj):
-    if isinstance(obj, list):
-        for x in obj:
-            yield from _walk_ld(x)
-    elif isinstance(obj, dict):
-        yield obj
-        for v in obj.values():
-            if isinstance(v, (dict, list)):
-                yield from _walk_ld(v)
+    """Every dict inside a JSON-LD value. Iterative and bounded: the value comes from the page."""
+    stack, seen = [obj], 0
+    while stack and seen < MAX_LD_NODES:
+        o = stack.pop()
+        if isinstance(o, list):
+            stack.extend(reversed(o))
+        elif isinstance(o, dict):
+            seen += 1
+            yield o
+            stack.extend(v for v in reversed(list(o.values())) if isinstance(v, (dict, list)))
 
 
 def _ld_name(v) -> str:
@@ -256,7 +296,7 @@ def _jsonld(blobs: list[str]) -> dict:
     for blob in blobs:
         try:
             data = json.loads(blob.strip())
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         for o in _walk_ld(data):
             t = o.get("@type")
@@ -286,7 +326,7 @@ def extract(html: str, base_url: str = "") -> dict:
     try:
         tree.feed(html or "")
         tree.close()
-    except Exception:  # malformed markup must never crash a check
+    except (Exception, RecursionError):  # malformed or hostile markup must never crash a check
         pass
     root = tree.root
     ld = _jsonld(tree.jsonld)
