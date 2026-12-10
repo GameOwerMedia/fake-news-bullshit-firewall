@@ -2,7 +2,32 @@
 
 All notable changes are documented here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-10
+
+### Added
+- Deep research and the answer gate (docs/research.md): `fnbf.py research` (init, from-report, plan, results, search, fetch, add-text, tag, read, evidence,
+  attach, gaps, stop, next-round, status) and `fnbf.py gate check|judge-pack`. Search results come from the host agent's own tool; `FNBF_SEARXNG_URL`
+  names the user's own SearXNG instance; no search result page is scraped. The gate marks (or with `--strict` removes) sentences that no stored
+  passage supports, `render` shows its header with the counts per label, and the header says "entailment not checked" unless judge verdicts were given.
+  `tests/catch_rate.py` prints the measured catch rate on the stored fixtures.
+- `fnbf.py handle`: the opt-in account-name check (docs/handles.md): one name, acknowledgement flag, purpose, 17 checkable sites and 14 listed as
+  "cannot be checked without login", dated rules. Not exposed over MCP.
+- `fnbf.py read`: public readers in one envelope (docs/readers.md). The Internet Archive reader and the opt-in third-party proxy are marked unverified live.
+- MCP tools research_init, research_plan, research_results, research_fetch, research_read, research_evidence, research_gaps, research_status,
+  research_next_round, gate_check and read_public (read-only; no account check, no third-party flag, no tool or folder arguments).
+- A plugin icon and the declared network hosts in plugin.json; `claude plugin validate .` reports nothing to fix.
+- CI: the reader tests under pytest with their own count (also run inside the unittest suite by `tests/test_reach_pytest.py`), the catch-rate script,
+  smoke runs of the new commands, GitHub Actions pinned by commit SHA.
+
+### Changed
+- One address rule: the research and reader modules fetch through `fnbf_netfetch`, a thin adapter over `fnbf_netguard`. The guard now also refuses every port
+  except 80 and 443; the reference fetchers it replaces were looser (ports 8080 and 8443; some mapped and NAT64 forms judged by their embedded IPv4).
+
+### Fixed
+- The OCR stage reports a failed stage instead of "no text": the worker names every frame that raised or came back empty with an engine warning, the time
+  budget scales with the number of keyframes (150 s per frame, 600 s to 3 h, `FNBF_OCR_SECONDS_PER_FRAME`), and the report carries `media.stages.ocr` and a
+  "STAGE FAILED" limitation. One full run had failed four media tests with "OCR read nothing" and passed on a repeat; the cause of that single run is not
+  proven. Measured since: OCR needs about 75 s per frame idle and more than 375 s per frame under heavy CPU competition at the worker's low priority.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is

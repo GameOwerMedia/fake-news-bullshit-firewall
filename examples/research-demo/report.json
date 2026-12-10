@@ -1,0 +1,56 @@
+{
+  "schema_version": "fnbf.report/1",
+  "subject": {
+    "title": "Harbor Bridge (fictional demonstration post)",
+    "url": "https://example.com/posts/harbor-bridge-demo",
+    "type": "post",
+    "author": "@demo_watch (fictional)",
+    "published": "2026-12-01",
+    "language": "en",
+    "retrieved": "2026-12-10"
+  },
+  "scope_note": "Fictional demonstration data. Every person, organisation and URL is invented and uses reserved example domains.",
+  "claims": [
+    {
+      "id": "C1",
+      "text": "The Harbor Bridge opened in March 2024 and cost 900 million dollars.",
+      "quote": "",
+      "location": "post, sentence 1",
+      "claim_type": "FACT",
+      "centrality": 3,
+      "verdict": "UNCHECKED",
+      "confidence": "LOW",
+      "rationale": "The Harbor Bridge opened on 12 March 2024. [S1:e1] It cost 900 million dollars. [S1:e1] The post is right about the date and wrong about the cost. [opinion]",
+      "evidence": [],
+      "checks": {
+        "quote": {
+          "status": "NOT_RUN",
+          "note": ""
+        },
+        "numbers": {
+          "status": "NOT_RUN",
+          "note": ""
+        },
+        "dates": {
+          "status": "NOT_RUN",
+          "note": ""
+        },
+        "context": {
+          "status": "NOT_RUN",
+          "note": ""
+        },
+        "media": {
+          "status": "NOT_RUN",
+          "note": ""
+        }
+      },
+      "manipulation": [],
+      "fact_checkers": [],
+      "ai_signals": []
+    }
+  ],
+  "limitations": [
+    "Draft: the claim is not judged yet. The page is a fictional text supplied by hand (agent-supplied), not fetched."
+  ],
+  "needs_human": true
+}

@@ -30,6 +30,18 @@ and neither is modified.
 | Optional stdio MCP server whose stdout is reserved for the protocol | `aibf_mcp.py` (AIBF) |
 | Planned: cross-examination by two judges from different model families | AIBF SKILL.md step 10 |
 
+## Ideas credited (no code, no data copied)
+
+The opt-in account-name check (`fnbf_handles.py`, `data/fnbf_handles_rules.json`) was written after reading about how
+**sherlock-project/sherlock** (https://github.com/sherlock-project/sherlock, MIT) decides that an account exists: a per-site rule that says what a
+"found" and a "not found" answer look like, and a self-test with a name that certainly exists. The public readers (`fnbf_reach.py`) were written after
+reading about the channel-by-channel approach of **Panniantong/Agent-Reach** (https://github.com/Panniantong/Agent-Reach, MIT): one result shape
+for many public sources, and an honest status for each. These are ideas only. No code and no data file of either project is in this repository;
+the site rules in `fnbf_handles_rules.json` are our own, written from our own observation of each site's public behaviour on the date given in
+the file. Both modules were written from scratch to our own rules (one name, opt-in, purpose, no batch, no login, one address guard).
+
+The research engine and the answer gate (`fnbf_research.py`, `fnbf_gate.py`, `fnbf_store.py`) are our own code.
+
 ## Social Media Bullshit Firewall (SMBF)
 
 SMBF (https://github.com/GameOwerMedia/social-media-bullshit-firewall) is a separate project by the same author. No SMBF code is included in FNBF.

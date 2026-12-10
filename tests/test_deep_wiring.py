@@ -245,5 +245,32 @@ class CommandsAreRegistered(unittest.TestCase):
         self.assertNotIn("Traceback", p.stderr)
 
 
+class ReadmeExampleIsReproducible(unittest.TestCase):
+    """The exact commands of the README example (docs/research.md), offline, from examples/research-demo."""
+
+    def test_the_documented_sequence(self):
+        demo = ROOT / "examples" / "research-demo"
+
+        def fnbf(*argv, ok=(0,)):
+            p = subprocess.run([sys.executable, str(FNBF), *map(str, argv)], capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+            self.assertIn(p.returncode, ok, (argv, p.stderr, p.stdout[-400:]))
+            return p.stdout
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td) / "demo"
+            self.assertIn("Q1", fnbf("research", "from-report", demo / "report.json", "--run", run))
+            fnbf("research", "results", "--run", run, "--query", "harbor bridge opening date", "--subq", "Q1", "--results", demo / "results.json")
+            fnbf("research", "add-text", "--run", run, "--url", "https://example.org/harbor-bridge", "--text-file", demo / "harbor-bridge.txt",
+                 "--title", "Harbor Bridge opens to traffic", "--published", "2026-12-02")
+            fnbf("research", "evidence", "--run", run, "--items", demo / "evidence.json")
+            self.assertIn('"attached": 2', fnbf("research", "attach", demo / "report.json", "--run", run, "--out-report", run / "report.json"))
+            out = json.loads(fnbf("gate", "check", "--run", run, "--report-json", run / "report.json", "--out-report", run / "report.gated.json"))
+            h = out["answer_gate"]["header"]
+            self.assertEqual((h["labels"]["UNSUPPORTED"], h["labels"]["SINGLE-SOURCE"], h["labels"]["NON-FACTUAL"]), (1, 1, 1))
+            self.assertEqual(fnbf("gate", "check", "--run", run, "--report-json", run / "report.json", "--fail-on-unsupported", ok=(1,)).count("UNSUPPORTED") > 0, True)
+            md = fnbf("render", run / "report.gated.json")
+            self.assertIn("UNSUPPORTED G5: number '900 million dollars' is not in the span", md)
+            self.assertIn("## Answer gate", md)
+
+
 if __name__ == "__main__":
     unittest.main()

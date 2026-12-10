@@ -1,0 +1,14 @@
+[
+ {
+  "source": "S1",
+  "subq": "Q1",
+  "claim": "The bridge opened on 12 March 2024.",
+  "span": "The Harbor Bridge in Marlowe Bay opened to traffic on 12 March 2024 after three years of construction."
+ },
+ {
+  "source": "S1",
+  "subq": "Q1",
+  "claim": "The bridge cost 310 million dollars.",
+  "span": "Construction cost 310 million dollars, according to the Harbor Works Authority."
+ }
+]

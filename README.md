@@ -5,8 +5,8 @@ an article, post, video or statement into atomic claims, separates facts from op
 primary sources, checks quotes, numbers, dates, context and media provenance, compares with IFCN-signatory
 fact-checkers, and returns a verdict per claim with a confidence level and source links.
 
-> Status: version 0.3.0. The text pipeline, evidence leads, cross-examination protocol and the media pipeline (public video or media
-> file -> frames, OCR, transcript, claims with timestamps, media hints; docs/media.md) work and are tested; see "What the tests and CI
+> Status: version 0.4.0. The text pipeline, evidence leads, cross-examination protocol, the media pipeline (public video or media
+> file -> frames, OCR, transcript, claims with timestamps, media hints; docs/media.md), deep research with an answer gate, an opt-in account-name check and public readers (docs/research.md, docs/handles.md, docs/readers.md) work and are tested; see "What the tests and CI
 > cover" below for what that does and does not mean. Evaluation is planned (docs/ROADMAP.md). It is a procedure and a set of helpers for an
 > agent, not an oracle: every verdict needs a human reader.
 
@@ -122,6 +122,82 @@ As a skill: run the one-liner in "Install in one click", or copy `skills/fake-ne
 and ask "fact-check this" with a link or pasted text. For agents that read `AGENTS.md`, see AGENTS.md. A stdio MCP server (`fnbf mcp`)
 exposes the offline tools and the cross-check; it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
 
+## Deep research, answer gate, account check, readers
+
+Four commands added in 0.4.0, all standard library only and all fetching through the one address guard. Each has its own page; this is the
+short version with one example each. None of them promises an answer without hallucinations: the gate **reduces** unsupported
+sentences and says how many it removed or marked.
+
+### `research` and `gate` (docs/research.md)
+
+`research` plans sub-questions from the claims of a `check` report, stores the pages you (or `research fetch`) read, and stores the exact
+passages as evidence, checked verbatim at once. Search is whatever search tool your agent already has: it passes the result list to
+`research results`; FNBF scrapes no search result page. With `FNBF_SEARXNG_URL` set it can ask your own SearXNG instance instead.
+`gate check` then checks every factual sentence of the finished rationale against the passage it cites (citation present and real,
+passage in the stored page, numbers, dates, names and negation in the passage, at least two independent origins) and marks the sentences
+it cannot support `UNSUPPORTED` (`--strict` removes them). `render` shows the header with the counts per label. Without judges the header says
+"entailment not checked".
+
+```bash
+F="python skills/fake-news-bullshit-firewall/scripts/fnbf.py"; D=examples/research-demo; RUN=runs/demo
+$F research from-report $D/report.json --run $RUN
+$F research results --run $RUN --query "harbor bridge opening date" --subq Q1 --results $D/results.json
+$F research add-text --run $RUN --url https://example.org/harbor-bridge --text-file $D/harbor-bridge.txt --title "Harbor Bridge opens to traffic" --published 2026-12-02
+$F research evidence --run $RUN --items $D/evidence.json
+$F research attach $D/report.json --run $RUN --out-report $RUN/report.json
+$F gate check --run $RUN --report-json $RUN/report.json --out-report $RUN/report.gated.json
+$F render $RUN/report.gated.json --lang en        # "[UNSUPPORTED G5: number '900 million dollars' is not in the span]"
+```
+
+Measured on the stored fixtures with `python tests/catch_rate.py` (16 fictional pages). The fixtures, the gate and the mutants share an
+author, so this is an **upper bound**, not a promise:
+
+| Set | Rows | Removed or marked | Passed |
+|---|---|---|---|
+| Hand-written wrong, unsupported and known-limit sentences | 39 | 34 (87%) | 4 (known limits), 1 flagged single-source |
+| Generated mutants of supported sentences (number, date, entity, negation, unit) | 37 | 36 (97%) | 0, 1 flagged single-source |
+| Good sentences kept as supported | 22 | 22 kept, 0 false alarms | |
+| Sentences that rest on one origin | 7 | flagged single-source: 7 | 0 |
+
+What it cannot catch: a wrong source that looks primary, cherry-picking, a true passage used for a wrong conclusion that keeps every number,
+name and date (a swapped verb, an invented cause, swapped roles: four such rows pass), words beyond twenty, relative dates, languages other than
+English and Polish, and injection wording it has no pattern for. Only judges (G8, G9) can see the paraphrase errors, and judges disagree with people.
+
+### `handle`: the opt-in account-name check (docs/handles.md)
+
+Does an account with this exact name exist on this named site? Evidence for one claim in a post, never a people search and never an identity
+claim. One name per call, an explicit `--acknowledge-opt-in`, a stated purpose, at most 8 named sites, never scheduled, never in batch, refused in
+CI, stops at the first block. 17 sites can be checked and 14 are listed as "cannot be checked without login" (they return `UNKNOWN` with the reason
+and make no request); rule dates are in docs/handles.md. Not exposed over MCP.
+
+```bash
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py handle sites --format text          # offline
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py handle check --name example-maintainer --site github --purpose "verify the account named in post 123" --acknowledge-opt-in
+```
+
+### `read`: public readers (docs/readers.md)
+
+One envelope for a public page, a feed, GitHub, Wikipedia, Wikidata, Mastodon, Bluesky, Hacker News, a DOI, YouTube metadata and captions (with yt-dlp
+you install). The text comes back inside `<<<UNTRUSTED-CONTENT hash ...>>>` blocks. Unverified live: the Internet Archive reader and the opt-in
+third-party proxy (r.jina.ai, which would receive the URL; off unless you pass `--allow-third-party jina`).
+
+```bash
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py read sources      # offline: readers, state, dates
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py read github repo GameOwerMedia/fake-news-bullshit-firewall
+```
+
+### What leaves the machine
+
+| Command | What is sent, and to whom |
+|---|---|
+| `check`, `evidence` | The page you name (one GET, robots.txt first), and short queries to the search and data APIs listed in docs/evidence.md. |
+| `check` on media | The video download for public videos (yt-dlp). Frames, OCR and speech recognition run locally; rapidocr may download its own models the first time it runs. |
+| `research fetch` | One GET per URL to that page's host. Other `research` steps and `gate` send nothing. |
+| `research search` | Your query, to the SearXNG instance you named. |
+| `handle check` | One GET per named site, with the name you typed. |
+| `read` | One to six GETs to the source named in docs/readers.md; the URL to r.jina.ai only with `--allow-third-party jina`. |
+| MCP server | Nothing by itself; its tools do what the commands above do. |
+
 ## Example
 
 `examples/sample-report.md` is rendered from `examples/sample-report.json` by `python examples/demo.py`. The data is fictional
@@ -130,23 +206,28 @@ exposes the offline tools and the cross-check; it needs the optional SDK (`pip i
 ## Evaluation
 
 ```bash
-python -m unittest discover -s tests    # or: python -m pytest
+python -m unittest discover -s tests    # the whole suite, one process (needs pytest for the reader tests: pip install pytest)
+python -m pytest -q tests/reach         # the reader and account-check tests on their own
+python tests/catch_rate.py              # the catch-rate table of the answer gate
 python examples/demo.py --check         # the committed sample is current
 ```
 
 What the tests cover: the schema and verdict-scale rules, the level arithmetic, the renderer, claim candidates, origin
 clustering and quote checks, the command line, and repository hygiene (no email addresses in the repository, no sibling
-imports, no login or cookie code in the engine). What they do not measure: whether verdicts are correct.
+imports, no login or cookie code in the engine), the research engine and the answer gate on fictional pages, the readers and the account check
+on recorded fictional responses, and the wiring of those into `fnbf`, the report and the MCP server. The reader tests are written for pytest;
+`tests/test_reach_pytest.py` runs them inside the unittest suite and fails when pytest is missing (`FNBF_SKIP_REACH_PYTEST=1` skips it). What they do not measure: whether verdicts are correct.
 
 ## What the tests and CI cover
 
-- CI runs the whole offline suite on Linux (Python 3.11 and 3.13), Windows and macOS (3.13), a smoke run of the command line, the installer
-  dry run and a `pip install`. A second job installs ffmpeg, the MCP SDK and the OCR package and runs the stored synthetic video through
+- CI runs the whole offline suite on Linux (Python 3.11 and 3.13), Windows and macOS (3.13), the reader tests under pytest with their own count,
+  the catch-rate script, a smoke run of the command line, the installer dry run and a `pip install`. Actions are pinned by commit SHA. A second job installs ffmpeg, the MCP SDK and the OCR package and runs the stored synthetic video through
   the media pipeline and the MCP server (start, list tools, call a tool) with no network.
 - CI does **not** cover: real websites or real videos (no network in the tests; page and video fixtures are fictional), the speech-to-text
   model (never downloaded in CI), yt-dlp against a live service, the optional OSINT tools, exiftool and c2patool, the search providers of
-  `fnbf.py evidence`, Claude Code's plugin loader itself (`claude plugin validate .` is run by hand), other agents' MCP clients, and anything
-  about whether a verdict is right: no accuracy has been measured yet.
+  `fnbf.py evidence`, the live behaviour of the sites behind `handle` and `read` (their rules were checked by hand on one date from one network
+  address and can go stale), Claude Code's plugin loader itself (`claude plugin validate .` is run by hand), other agents' MCP clients, and
+  anything about whether a verdict is right: the gate's catch rate is measured on fixtures its author wrote, and no accuracy on real reports has been measured.
 
 ## Limitations and threat model
 
@@ -160,6 +241,7 @@ imports, no login or cookie code in the engine). What they do not measure: wheth
 - No image analysis for posts yet and no accuracy measurement. Media hints are heuristics for a human. `check` yields a draft; the research and the verdicts are the analyst's.
 - A login wall, paywall, CAPTCHA or bot check ends in BLOCKED_BY_SITE; FNBF does not work around it. robots.txt is respected by default (`--ignore-robots` is an explicit opt-in). An archive capture is used only for pages that are gone, and only with `--archive`.
 - An agent can still misread or invent a source. Open every cited URL.
+- `research fetch` does not consult robots.txt (`check` does): fetch only pages you may read. A gated report is not a verified one: see "What it cannot catch" above and docs/research.md.
 
 ## Related work
 
