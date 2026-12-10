@@ -41,8 +41,9 @@ miss would cost a wrong report, so the detector leans towards blocking.
 ## robots.txt (respected by default)
 
 Before the page, FNBF reads `/robots.txt` of the host and obeys the rules for the token `FNBF` (else `*`). A 2xx answer: the rules apply; a 4xx
-answer: there are no rules; a 5xx answer or no answer: the page fetch decides (a site that is down fails there too) and the report notes it; a
-refusal by the address guard is not "no answer": the whole fetch is REFUSED. A
+answer: there are no rules (RFC 9309 §2.3.1.3); a 5xx answer, another non-2xx/4xx status, or a network error: assumed disallowed (RFC 9309
+§2.3.1.4), so it ends in DISALLOWED_BY_ROBOTS and is never read as allowed; a refusal by the address guard is not a network error: the whole
+fetch is REFUSED. A
 disallowed path ends in DISALLOWED_BY_ROBOTS: no page fetch and no archive copy. `--ignore-robots` is an explicit opt-in for one run (for
 example when the publisher has allowed it); the report says robots.txt was not consulted. It never covers logins, paywalls or CAPTCHAs.
 Pasted text (`--text`, `--file`) involves no fetch, so robots.txt does not apply. Search and data APIs (Phase 2) are called through their

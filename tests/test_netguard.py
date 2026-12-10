@@ -224,13 +224,16 @@ class RobotsRefusalTests(unittest.TestCase):
         self.assertIn("address guard", res.error)
         self.assertEqual(net.calls, [self.ROBOTS], "neither the page nor an archive copy is requested")
 
-    def test_robots_check_raises_on_a_refusal_but_still_tolerates_a_dead_server(self):
+    def test_robots_check_raises_on_a_refusal_and_disallows_on_a_failed_fetch(self):
         net = X.FakeNet({self.ROBOTS: F.Refusal("no")})
         with self.assertRaises(F.Refusal):
             F.robots_check(self.URL, net)
         allowed, note = F.robots_check(self.URL, X.FakeNet({self.ROBOTS: F.FetchError("timeout")}))
-        self.assertTrue(allowed)
+        self.assertFalse(allowed)
         self.assertIn("not reachable", note)
+        allowed, note = F.robots_check(self.URL, X.FakeNet({self.ROBOTS: X.resp(status=503, body="oops", ctype="text/plain", url=self.ROBOTS)}))
+        self.assertFalse(allowed)
+        self.assertIn("HTTP 503", note)
 
     def test_a_page_refusal_is_refused_not_unreachable(self):
         net = X.FakeNet({self.URL: F.Refusal("10.0.0.5")})
@@ -281,6 +284,13 @@ class MediaPathTests(unittest.TestCase):
         out, calls = self.run_media("https://video.example.com/v.mp4", http_get=net, url_guard=lambda u: None)
         self.assertEqual(out["status"], "REFUSED")
         self.assertEqual(calls, [])
+
+    def test_a_failed_robots_fetch_stops_the_media_path(self):
+        for reply in (F.FetchError("timeout"), X.resp(status=503, body="oops", ctype="text/plain", url="https://video.example.com/robots.txt")):
+            net = X.FakeNet({"https://video.example.com/robots.txt": reply})
+            out, calls = self.run_media("https://video.example.com/v.mp4", http_get=net, url_guard=lambda u: None)
+            self.assertEqual(out["status"], F.ROBOTS)
+            self.assertEqual(calls, [])
 
     def test_yt_dlp_runs_behind_the_guard_proxy_and_the_url_follows_a_double_dash(self):
         out, calls = self.run_media("https://video.example.com/v.mp4", ignore_robots=True, url_guard=lambda u: None)

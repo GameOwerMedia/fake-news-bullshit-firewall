@@ -205,7 +205,8 @@ class EvidenceRunTests(unittest.TestCase):
     def test_check_with_evidence_flag(self):
         import fnbf_check
         with tempfile.TemporaryDirectory() as d:
-            routes = dict(ALL, **{"https://news.example.com/a": X.resp(body=X.article_html())})
+            routes = dict(ALL, **{"https://news.example.com/robots.txt": X.resp(status=404, body="", ctype="text/plain", url="https://news.example.com/robots.txt"),
+                                  "https://news.example.com/a": X.resp(body=X.article_html())})
             out = fnbf_check.run_check(url="https://news.example.com/a", home=Path(d), http_get=Router(routes), evidence=True,
                                        env={"FNBF_PROVIDERS": "wikipedia"}, sleep=NOSLEEP)
             self.assertEqual(out["status"], "OK")

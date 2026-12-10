@@ -229,15 +229,15 @@ def robots_url(url: str) -> str:
 
 
 def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIMEOUT) -> tuple[bool, str]:
-    """(allowed, note). 2xx: the rules apply. 4xx: no rules (allowed). 5xx or no answer: the page fetch
-    decides (a site that is down will fail there too); noted. A refusal by the address guard is NOT "no
-    answer": it raises Refusal and the caller refuses the whole fetch."""
+    """(allowed, note). 2xx: the rules apply. 4xx: no rules (allowed, RFC 9309 §2.3.1.3). 5xx, another
+    non-2xx/4xx status, or a network error: assumed disallowed (RFC 9309 §2.3.1.4); never read as allowed.
+    A refusal by the address guard is NOT a network error: it raises Refusal and the caller refuses the whole fetch."""
     try:
         r = http_get(robots_url(url), timeout, ROBOTS_MAX)
     except Refusal:
         raise
     except FetchError as e:
-        return True, f"robots.txt not reachable ({str(e)[:80]}); the page fetch decides"
+        return False, f"robots.txt not reachable ({str(e)[:80]}); assuming disallowed"
     if 200 <= r.status < 300:
         rp = urllib.robotparser.RobotFileParser()
         rp.parse(decode_body(r.body, r.headers.get("content-type", "")).splitlines())
@@ -246,7 +246,7 @@ def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIME
         return False, "robots.txt disallows this path for FNBF"
     if 400 <= r.status < 500:
         return True, ""
-    return True, f"robots.txt answered HTTP {r.status}; the page fetch decides"
+    return False, f"robots.txt answered HTTP {r.status}; assuming disallowed"
 
 
 # --------------------------------------------------------------------------- archive (read-only fallback)

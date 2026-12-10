@@ -35,17 +35,21 @@ class RobotsTests(unittest.TestCase):
         self.assertEqual(net.calls, [ROBOTS, URL])
 
     def test_missing_robots_means_no_rules(self):
-        for code in (404, 410, 403):
+        for code in (401, 403, 404, 410, 429):
             net = X.FakeNet({ROBOTS: robots("", status=code), URL: PAGE})
             self.assertEqual(F.fetch_page(URL, http_get=net).status, F.OK, code)
 
-    def test_server_error_or_no_answer_is_noted(self):
-        net = X.FakeNet({ROBOTS: robots("oops", status=503), URL: PAGE})
-        res = F.fetch_page(URL, http_get=net)
-        self.assertEqual(res.status, F.OK)
-        self.assertTrue(any("robots.txt answered HTTP 503" in n for n in res.notes))
+    def test_server_error_or_no_answer_is_disallowed(self):
+        for code in (500, 503):
+            net = X.FakeNet({ROBOTS: robots("oops", status=code), URL: PAGE})
+            res = F.fetch_page(URL, http_get=net, archive=True)
+            self.assertEqual(res.status, F.ROBOTS, code)
+            self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
+            self.assertTrue(any(f"robots.txt answered HTTP {code}" in n for n in res.notes))
         net = X.FakeNet({ROBOTS: F.FetchError("timeout"), URL: PAGE})
-        res = F.fetch_page(URL, http_get=net)
+        res = F.fetch_page(URL, http_get=net, archive=True)
+        self.assertEqual(res.status, F.ROBOTS)
+        self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
         self.assertTrue(any("robots.txt not reachable" in n for n in res.notes))
 
     def test_ignore_robots_is_opt_in_and_noted(self):
