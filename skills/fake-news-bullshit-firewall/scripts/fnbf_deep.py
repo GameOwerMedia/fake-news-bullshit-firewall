@@ -112,6 +112,16 @@ def _write_json(path: str, obj) -> None:
 # --------------------------------------------------------------------------- report <-> run
 
 
+WITHHELD = "[text withheld: it contains instruction-like wording]"
+
+
+def _plain(text, limit: int = 400) -> str:
+    """Text taken from a page (the page being checked, or a page the research run fetched) that is shown to the host
+    agent OUTSIDE a delimited data block: sub-question text, run titles. Wording that addresses an AI is withheld."""
+    t = str(text or "")[:limit]
+    return WITHHELD if t and fnbf_research.scan_injection(t) else t
+
+
 def central_claims(report: dict, max_claims: int = 8) -> list[dict]:
     """The claims the research should look at: the same choice `evidence` makes (FACT and QUOTE, not context only,
     most central first)."""
@@ -126,10 +136,12 @@ def plan_from_report(report: dict, max_claims: int = 8) -> tuple[dict, dict]:
     for i, c in enumerate(central_claims(report, max_claims), 1):
         if c.get("claim_type") == "QUOTE" and c.get("quote"):
             who = (c.get("attribution") or {}).get("speaker") or "the named speaker"
-            question = f"Did {who} say this, and in what context: {c['quote']}"
+            question = f"Did {_plain(who, 120)} say this, and in what context: {_plain(c['quote'])}"
         else:
-            question = f"Is this supported by sources: {c.get('text', '')}"
+            question = f"Is this supported by sources: {_plain(c.get('text', ''))}"
         q = fnbf_evidence.query_for(c)
+        if q and fnbf_research.scan_injection(q):
+            q = ""                                   # a query built from instruction-like wording is not run
         subs.append({"question": question[:400], "queries": [q] if q else [], "primary_type": "", "needs_primary": True})
         mapping[f"Q{i}"] = str(c.get("id", ""))
     return {"subquestions": subs}, mapping
@@ -140,7 +152,7 @@ def init_from_report(run: str, report_path: str, question: str = "", max_claims:
     plan, mapping = plan_from_report(report, max_claims)
     if not plan["subquestions"]:
         raise DeepError("the report has no FACT or QUOTE claim to research")
-    title = (report.get("subject") or {}).get("title") or "FNBF check"
+    title = _plain((report.get("subject") or {}).get("title"), 200) or "FNBF check"
     lang = language or ((report.get("subject") or {}).get("language") or "en")[:2].lower() or "en"
     store = RunStore.create(run, question or f"Research for the claims of: {title}", lang if lang in ("en", "pl") else "en")
     store.set_plan(plan)
@@ -179,7 +191,7 @@ def attach(run: str, report_path: str, out_path: str = "") -> dict:
             continue
         meta = store.source_meta(item["source"])
         kind = meta.get("kind")
-        ev.append({"url": meta.get("final_url") or meta.get("url") or "", "title": meta.get("title") or "",
+        ev.append({"url": meta.get("final_url") or meta.get("url") or "", "title": _plain(meta.get("title"), 300),
                    "source_type": "PRIMARY" if kind == "primary" else "SECONDARY", "stance": "CONTEXT",
                    "accessed": (meta.get("fetched_at") or dt.date.today().isoformat())[:10],
                    "published": meta.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(meta.get("published", ""))) else "",
@@ -195,10 +207,19 @@ def attach(run: str, report_path: str, out_path: str = "") -> dict:
 # --------------------------------------------------------------------------- gate on an FNBF report
 
 
-def _body_only(gated: str) -> str:
-    """The gated text without the header block and the abstention tail (the report carries one header for all claims)."""
-    text = gated.split("\n\n", 1)[1] if gated.startswith(">") and "\n\n" in gated else gated
-    return text.split("\n\nNot found in the fetched sources:", 1)[0].strip()
+def _body_only(gated: str, header: dict) -> str:
+    """The gated text without the header block and the abstention tail that the gate itself added (the report carries
+    one header for all claims). Only those exact blocks are cut: a paragraph of the analyst's own that happens to start
+    with the same words stays in the text, and so stays under the gate's verdict."""
+    pre = fnbf_gate.render_header(header) + "\n\n"
+    if gated.startswith(pre):
+        gated = gated[len(pre):]
+    if header.get("abstentions"):
+        tail = "\n\nNot found in the fetched sources:\n" + "\n".join(f"- {a['question']}" for a in header["abstentions"])
+        t = gated.rstrip("\n")
+        if t.endswith(tail):
+            gated = t[:-len(tail)]
+    return gated.strip()
 
 
 def _gateable(claim: dict) -> bool:
@@ -244,7 +265,7 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
         for r in out["sentences"]:
             if r["label"] in ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE", "CONTESTED"):
                 surviving.update(r.get("subqs", []))
-        gated = _body_only(out["gated_report"])
+        gated = _body_only(out["gated_report"], out["header"])
         dropped = [r["text"].strip() for r in out["sentences"] if r["label"] == "UNSUPPORTED"]
         per_claim[cid] = {"labels": {k: v for k, v in h["labels"].items() if v}, "unsupported": dropped}
         if gated != text.strip():
