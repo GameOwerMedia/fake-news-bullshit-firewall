@@ -1161,7 +1161,9 @@ class GateAdversarial(unittest.TestCase):
     def test_one_enormous_sentence(self):
         t = time.time()
         r = fnbf_gate.run_gate(FX.store, "Elena Varga said " + "very " * 300000 + f"long things [{FX.ev['p05:mayor'][0]}:{FX.ev['p05:mayor'][1]}]")
-        self.assertLess(time.time() - t, 60)
+        # The limit is there to catch super-linear work (a quadratic scan of 1.5 MB would take hours), not to time the machine.
+        # Measured: 12 to 14 s on an idle machine, 76 s with two busy processes per core. 180 s keeps both passing and still fails a quadratic loop.
+        self.assertLess(time.time() - t, 180)
         self.assertEqual(r["sentences"][0]["label"], "UNSUPPORTED")
 
     def test_hostile_report_markup_is_not_quadratic(self):
