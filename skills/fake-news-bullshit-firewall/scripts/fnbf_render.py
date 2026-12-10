@@ -11,9 +11,11 @@ remote image, no raw HTML, no live link (addresses are shown as inline code), no
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.parse
 
+import fnbf_netguard
 from fnbf_schema import MANIPULATION, independent_origins, is_judged
 
 MAX_LEVEL = 999
@@ -82,6 +84,8 @@ def level(report: dict) -> dict:
             continue
         base, manip = claim_points(c)
         w = c.get("centrality", 2)
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or not math.isfinite(w) or w not in (1, 2, 3):
+            raise ValueError(f"centrality must be 1, 2 or 3, got {w!r}")
         if c.get("verdict") == "UNREACHABLE":
             unreachable += 1
         num += w * (base + manip)
@@ -116,19 +120,36 @@ _LINE_BREAKS = str.maketrans({c: " " for c in "\r\n\t\x0b\x0c\x85\u2028\u2029"})
 _INVISIBLE = {ord(c): None for c in "\u200b\u200e\u200f\u061c\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"}
 _ESC_BACKSLASH = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
 _ENTITY = re.compile(r"&(?=#?\w+;)")
+_BARE_URL = re.compile(r"https?://[^\s<>\"'`\[\]()\\]+", re.IGNORECASE)
+
+
+def _escape_md(s: str) -> str:
+    s = _ENTITY.sub("&amp;", s)
+    s = s.replace("<", "&lt;").replace(">", "&gt;")
+    s = _ESC_BACKSLASH.sub(r"\\\\", s)
+    return s.replace("[", "\\[").replace("]", "\\]").replace("`", "\\`")
 
 
 def _md(text) -> str:
     """One line of inert text. `<` and `>` become entities (so no tag can form), `[`, `]` and a backtick are
-    backslash-escaped (so no image, link, reference or code span can form), line breaks become spaces, and
-    invisible and bidirectional control characters are dropped."""
+    backslash-escaped (so no image, link, reference or code span can form), a leading `#` is escaped (no heading),
+    bare http(s) URLs become code spans (no GFM autolink), line breaks become spaces, and invisible and
+    bidirectional control characters are dropped."""
     s = "" if text is None else str(text)
     s = s.translate(_LINE_BREAKS).translate(_INVISIBLE)
-    s = "".join(ch for ch in s if ch >= " " and ch != "\x7f")
-    s = _ENTITY.sub("&amp;", s)
-    s = s.replace("<", "&lt;").replace(">", "&gt;")
-    s = _ESC_BACKSLASH.sub(r"\\\\", s)
-    return s.replace("[", "\\[").replace("]", "\\]").replace("`", "\\`").strip()
+    s = "".join(ch for ch in s if ch >= " " and ch != "\x7f").strip()
+    out, pos = [], 0
+    for m in _BARE_URL.finditer(s):
+        url = m.group(0).rstrip(".,;:!?")
+        safe = _safe_url(url)
+        if not safe:
+            continue
+        out.append(_escape_md(s[pos:m.start()]))
+        out.append(f"`{safe}`")
+        pos = m.start() + len(url)
+    out.append(_escape_md(s[pos:]))
+    res = "".join(out)
+    return "\\" + res if res.startswith("#") else res
 
 
 def _cell(text) -> str:
@@ -244,10 +265,34 @@ def _media_section(md, L) -> list:
     return out
 
 
-def _lookup_link(label, url) -> str:
-    """A reverse-image-search lookup built by this tool for a fixed search site: a link, with the address fully encoded."""
+_LOOKUP_HOSTS = frozenset({"tineye.com", "lens.google.com", "www.bing.com", "yandex.com"})
+
+
+def _allowed_lookup(url) -> str | None:
+    """Safe URL only when it targets one of the fixed reverse-image search hosts over https with public target URLs."""
     safe = _safe_url(url)
-    return f"[{_md(label)}]({safe})" if safe else _md(label)
+    if not safe:
+        return None
+    raw = str(url).strip()
+    if fnbf_netguard.url_problem(raw, dns=False):
+        return None
+    p = urllib.parse.urlsplit(raw)
+    if p.scheme != "https" or p.port not in (None, 443) or (p.hostname or "").lower() not in _LOOKUP_HOSTS:
+        return None
+    for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True):
+        kl = k.lower()
+        target = v[7:] if kl == "q" and v[:7].lower() == "imgurl:" else (v if kl == "url" else None)
+        if target is not None and fnbf_netguard.url_problem(target, dns=False):
+            return None
+    return safe
+
+
+def _lookup_link(label, url) -> str:
+    """A reverse-image-search lookup: a live link only for the fixed search hosts with public targets, else inert."""
+    allowed = _allowed_lookup(url)
+    if allowed:
+        return f"[{_md(label)}]({allowed})"
+    return f"{_md(label)} ({_url(url)})" if _safe_url(url) else _md(label)
 
 
 def render_markdown(report: dict, lang: str = "en") -> str:

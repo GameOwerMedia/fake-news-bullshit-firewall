@@ -114,6 +114,40 @@ class CliTests(unittest.TestCase):
         r = run("template")
         self.assertEqual(json.loads(r.stdout)["schema_version"], "fnbf.report/1")
 
+    def test_overflow_centrality_returns_clean_error(self):
+        rep = json.loads((ROOT / "examples" / "sample-report.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as d:
+            p1 = Path(d) / "big.json"
+            rep["claims"][0]["centrality"] = 1e308
+            p1.write_text(json.dumps(rep), encoding="utf-8")
+            r = run("render", str(p1), "--force")
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("error:", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            p2 = Path(d) / "inf.json"
+            p2.write_text(p1.read_text(encoding="utf-8").replace("1e+308", "1e309"), encoding="utf-8")
+            r = run("research", "from-report", str(p2), "--run", str(Path(d) / "run"))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("error:", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_verify_bad_files_and_spec_return_clean_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing = str(Path(d) / "missing.txt")
+            r = run("quote", "--quote", "x", "--source-file", missing, script=VERIFY)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("error:", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            bad = Path(d) / "bad.json"
+            bad.write_text("{not json", encoding="utf-8")
+            arr = Path(d) / "arr.json"
+            arr.write_text("[]", encoding="utf-8")
+            for spec in (missing, str(bad), str(arr)):
+                r = run("check", "--spec", spec, script=VERIFY)
+                self.assertEqual(r.returncode, 2, (spec, r.stderr))
+                self.assertIn("error:", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

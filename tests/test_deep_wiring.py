@@ -73,7 +73,21 @@ class GateOnFnbfReport(unittest.TestCase):
         self.assertEqual(h["labels"]["UNSUPPORTED"], 1)
         self.assertEqual(h["entailment"], "entailment not checked")
         self.assertEqual(h["claims_not_gated"], ["C2", "C3", "C4"])   # judged claims whose evidence did not come from the run: counted, not passed
+        self.assertEqual(h["abstentions"], [])                         # uncited / ungated plan sub-questions are not "Not found"
         self.assertIn("does not prove", h["notice"])
+
+    def test_skipped_claims_are_never_reported_as_not_found(self):
+        rep = sample()
+        out = fnbf_deep.gate_report(self.fx.store, rep)
+        h = out["answer_gate"]["header"]
+        self.assertEqual(h["sentences"], 0)
+        self.assertEqual(h["claims_not_gated"], ["C1", "C2", "C3", "C4"])
+        self.assertEqual(h["abstentions"], [])
+        self.assertNotIn("Not found in the fetched sources", fnbf_render.render_markdown(out, "en"))
+        # a gated sentence that cites a sub-question and fails IS emitted as an abstention, and only that sub-question
+        rep2 = report_with({"C1": f"{BAD} {self.cite}"})
+        out2 = fnbf_deep.gate_report(self.fx.store, rep2)
+        self.assertEqual([a["subq"] for a in out2["answer_gate"]["header"]["abstentions"]], ["Q1"])
 
     def test_the_input_report_is_not_changed_and_the_gated_one_still_validates(self):
         rep, out = self.gated()

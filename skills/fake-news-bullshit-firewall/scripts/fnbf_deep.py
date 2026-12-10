@@ -29,6 +29,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -122,12 +123,21 @@ def _plain(text, limit: int = 400) -> str:
     return WITHHELD if t and fnbf_research.scan_injection(t) else t
 
 
+def _centrality(claim: dict) -> int:
+    w = claim.get("centrality", 2)
+    if w is None:
+        return 2
+    if isinstance(w, bool) or not isinstance(w, (int, float)) or not math.isfinite(w) or w not in (1, 2, 3):
+        raise DeepError(f"claim {claim.get('id', '?')}: centrality must be 1, 2 or 3")
+    return int(w)
+
+
 def central_claims(report: dict, max_claims: int = 8) -> list[dict]:
     """The claims the research should look at: the same choice `evidence` makes (FACT and QUOTE, not context only,
     most central first)."""
     judged = [c for c in report.get("claims", []) if isinstance(c, dict) and c.get("claim_type") in ("FACT", "QUOTE")
               and not c.get("context_only")]
-    return sorted(judged, key=lambda c: (-int(c.get("centrality", 2) or 2), int(re.sub(r"\D", "", str(c.get("id", "0"))) or 0)))[:max_claims]
+    return sorted(judged, key=lambda c: (-_centrality(c), int(re.sub(r"\D", "", str(c.get("id", "0"))) or 0)))[:max_claims]
 
 
 def plan_from_report(report: dict, max_claims: int = 8) -> tuple[dict, dict]:
@@ -239,7 +249,7 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
     total = {"sentences": 0, "factual": 0, "labels": {k: 0 for k in fnbf_gate.LABELS}, "first_failing_gate": {g: 0 for g in fnbf_gate.GATES},
              "any_failing_gate": {g: 0 for g in fnbf_gate.GATES}, "removed": 0, "marked": 0,
              "entailment_eligible": 0, "entailment_answered": 0}
-    per_claim, surviving, not_gated = {}, set(), []
+    per_claim, cited, surviving, not_gated = {}, set(), set(), []
     header = None
     for c in new["claims"]:
         text = c.get("rationale") if isinstance(c, dict) else None
@@ -266,6 +276,7 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
         for g, v in h["any_failing_gate"].items():
             total["any_failing_gate"][g] += v
         for r in out["sentences"]:
+            cited.update(r.get("subqs", []))
             if r["label"] in ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE", "CONTESTED"):
                 surviving.update(r.get("subqs", []))
         gated = _body_only(out["gated_report"], out["header"])
@@ -275,7 +286,7 @@ def gate_report(store: RunStore, report: dict, strict: bool = False, *, verdicts
             c["rationale_ungated"] = text
             c["rationale"] = gated
     plan = store.plan()["subquestions"]
-    total["abstentions"] = [{"subq": s["id"], "question": s["question"]} for s in plan if s["id"] not in surviving]
+    total["abstentions"] = [{"subq": s["id"], "question": s["question"]} for s in plan if s["id"] in cited and s["id"] not in surviving]
     hooks = bool(entailment_hook or crossexam_hooks or verdicts)
     ent = "entailment not checked"
     if hooks and total["entailment_eligible"] > 0 and total["entailment_answered"] > 0:

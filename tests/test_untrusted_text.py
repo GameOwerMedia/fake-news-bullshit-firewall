@@ -86,7 +86,7 @@ class TrackingPixelFixtureTests(unittest.TestCase):
 
 class EscapeUnitTests(unittest.TestCase):
     def test_md(self):
-        self.assertEqual(R._md(PIXEL), "!\\[x\\](http://tracker.example/p.png?leak=1)")
+        self.assertEqual(R._md(PIXEL), "!\\[x\\](`http://tracker.example/p.png?leak=1`)")
         self.assertEqual(R._md("<b>x</b> & a < b"), "&lt;b&gt;x&lt;/b&gt; & a &lt; b")
         self.assertEqual(R._md("&lt; stays visible as typed"), "&amp;lt; stays visible as typed")
         self.assertEqual(R._md("a\r\nb" + chr(0x2028) + "c\td"), "a  b c d")

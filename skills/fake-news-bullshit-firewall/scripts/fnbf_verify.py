@@ -575,38 +575,45 @@ def main(argv=None) -> int:
     q.add_argument("--json", action="store_true")
     sub.add_parser("selftest")
     a = ap.parse_args(argv)
-    if a.cmd == "selftest":
-        return selftest()
-    gate = _ban_gate()
-    if a.cmd == "quote":
-        if bool(a.source_file) == bool(a.source):
-            ap.error("give exactly one of --source-file or --source")
-        s = _source_from({"text_file": a.source_file} if a.source_file else {"url": a.source}, gate)
-        if not s.ok:
-            print(f"UNREACHABLE: {s.error or 'empty source'}")
-            return 2
-        res = quote_check(a.quote, s.text)
+    try:
+        if a.cmd == "selftest":
+            return selftest()
+        gate = _ban_gate()
+        if a.cmd == "quote":
+            if bool(a.source_file) == bool(a.source):
+                ap.error("give exactly one of --source-file or --source")
+            s = _source_from({"text_file": a.source_file} if a.source_file else {"url": a.source}, gate)
+            if not s.ok:
+                print(f"UNREACHABLE: {s.error or 'empty source'}")
+                return 2
+            res = quote_check(a.quote, s.text)
+            if a.json:
+                print(json.dumps(res, ensure_ascii=False, indent=1))
+            else:
+                print(f"quote: {res['status']} (similarity {res['similarity']}, in order: {res.get('ordered', True)})")
+                if res["context"]:
+                    print(f"READ THE CONTEXT: \"{res['context']}\"")
+                print("note: absence from one source does not prove the quote is fabricated.")
+            return 0
+        claim, items = a.claim, [{"url": u} for u in a.source]
+        if a.spec:
+            spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+            if not isinstance(spec, dict):
+                raise ValueError("spec must be a JSON object")
+            claim = claim or spec.get("claim")
+            items += spec.get("sources", [])
+        if not claim or not items:
+            ap.error("need --claim and at least one --source (or --spec)")
+        r = check(claim, [_source_from(it, gate) for it in items])
         if a.json:
-            print(json.dumps(res, ensure_ascii=False, indent=1))
+            print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
-            print(f"quote: {res['status']} (similarity {res['similarity']}, in order: {res.get('ordered', True)})")
-            if res["context"]:
-                print(f"READ THE CONTEXT: \"{res['context']}\"")
-            print("note: absence from one source does not prove the quote is fabricated.")
+            print_report(r)
         return 0
-    claim, items = a.claim, [{"url": u} for u in a.source]
-    if a.spec:
-        spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
-        claim = claim or spec.get("claim")
-        items += spec.get("sources", [])
-    if not claim or not items:
-        ap.error("need --claim and at least one --source (or --spec)")
-    r = check(claim, [_source_from(it, gate) for it in items])
-    if a.json:
-        print(json.dumps(r, ensure_ascii=False, indent=1))
-    else:
-        print_report(r)
-    return 0
+    except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)[:160] or type(exc).__name__
+        print(f"error: {why}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

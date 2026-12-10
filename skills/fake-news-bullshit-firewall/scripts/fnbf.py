@@ -455,7 +455,7 @@ def main(argv=None) -> int:
     except CliError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, MemoryError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, MemoryError, OverflowError) as exc:
         if os.environ.get("FNBF_DEBUG"):
             raise
         print(f"error: the input could not be processed ({type(exc).__name__}: {str(exc)[:160]}). "

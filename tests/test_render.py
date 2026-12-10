@@ -49,6 +49,11 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(R.level(sample()), R.level(sample()))
         self.assertEqual(R.level(sample())["level"], 824)
 
+    def test_non_finite_or_out_of_range_centrality_is_rejected(self):
+        for bad in (1e308, float("inf"), float("nan"), 0, -1, 4, True):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                R.level(self.rep("FALSE", centrality=bad))
+
 
 class RenderTests(unittest.TestCase):
     def test_sample_markdown_is_committed_and_current(self):
@@ -81,6 +86,38 @@ class RenderTests(unittest.TestCase):
             self.assertIn(f"### {c['id']}:", md)
             for e in c["evidence"]:
                 self.assertIn(e["url"], md)
+
+    def test_reverse_image_plan_addresses_are_inert_not_live_links(self):
+        r = sample()
+        r["media"] = {
+            "reverse_image_plan": {
+                "note": "# Planted note https://evil.example/note",
+                "thumbnail": {"lookups": {
+                    "local": "http://127.0.0.1/",
+                    "meta": "http://169.254.169.254/",
+                    "loopback_target": "https://tineye.com/search?url=http%3A%2F%2F127.0.0.1%2Fx",
+                    "TinEye": "https://tineye.com/search?url=https%3A%2F%2Fa.example%2Fb.jpg",
+                }},
+                "frames": [{"file": "kf_0001.jpg", "t": 1.0, "dhash": "0123456789abcdef"}],
+                "upload_at": {"phish": "https://evil.example/phish", "TinEye": "https://tineye.com/"},
+            }
+        }
+        md = R.render_markdown(r, "en")
+        for bad in ("](http://127.0.0.1/", "](http://169.254.169.254/", "](https://evil.example/phish",
+                    "](https://tineye.com/search?url=http%3A%2F%2F127.0.0.1"):
+            self.assertNotIn(bad, md)
+        self.assertIn("`http://127.0.0.1/`", md)
+        self.assertIn("`https://evil.example/phish`", md)
+        self.assertIn("[TinEye](https://tineye.com/)", md)
+        self.assertIn("[TinEye](https://tineye.com/search?url=https%3A%2F%2Fa.example%2Fb.jpg)", md)
+        self.assertIn(r"\# Planted note `https://evil.example/note`", md)
+
+    def test_scope_note_cannot_inject_heading_or_bare_link(self):
+        r = sample()
+        r["scope_note"] = "# Planted heading; see https://evil.example/x."
+        md = R.render_markdown(r, "en")
+        self.assertNotIn("\n# Planted heading", md)
+        self.assertIn(r"\# Planted heading; see `https://evil.example/x`.", md)
 
 
 
