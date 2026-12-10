@@ -175,12 +175,16 @@ class OneGuard(unittest.TestCase):
         self.assertNotIn("Traceback", p.stderr)
         self.assertRegex(p.stdout + p.stderr, r"(?i)refus|non-public|not allowed")
 
-    def test_the_search_instance_is_the_only_unguarded_get_and_follows_no_redirect(self):
+    def test_the_search_instance_goes_through_the_guard_and_loopback_is_a_narrow_opt_in(self):
         import fnbf_research
         src = Path(fnbf_research.__file__).read_text(encoding="utf-8")
-        self.assertIn("_NoRedirect", src)
         self.assertNotIn("socket.getaddrinfo", src)           # no second resolver, no second connection code
+        self.assertNotIn("urlopen", src)                      # no client that follows redirects or reads proxy variables
         self.assertNotIn("class _Pinned", src)
+        self.assertIn(fnbf_research.ENV_SEARXNG_LOCALHOST, ("FNBF_SEARXNG_ALLOW_LOCALHOST",))
+        for bad in ("http://127.0.0.1:8080", "http://192.168.1.50:8080", "http://169.254.169.254"):   # default: public addresses only
+            with self.assertRaises(fnbf_research.FetchRefused, msg=bad):
+                fnbf_research._plain_get(bad + "/search?q=x&format=json")
 
 
 class McpSurface(unittest.TestCase):

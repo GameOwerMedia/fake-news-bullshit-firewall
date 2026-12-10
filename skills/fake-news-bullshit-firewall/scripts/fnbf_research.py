@@ -39,9 +39,9 @@ import socket
 import ssl
 import sys
 import time
-import urllib.error
+import unicodedata
 import urllib.parse
-import urllib.request
+import urllib.robotparser
 import zlib
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
@@ -61,6 +61,7 @@ import fnbf_store
 from fnbf_store import MAX_RAW_BYTES, MAX_SPAN_CHARS, MAX_TEXT_CHARS, RunStore, StoreError
 
 ENV_SEARXNG = "FNBF_SEARXNG_URL"
+ENV_SEARXNG_LOCALHOST = "FNBF_SEARXNG_ALLOW_LOCALHOST"
 UA = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
 MIN_TEXT_CHARS = 120
 MIN_SPAN_CHARS = 15
@@ -231,28 +232,91 @@ def normalise_results(raw, max_results: int = MAX_RESULTS) -> list[dict]:
     return out
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None
+LOOPBACK_NAME_ADDRS = ["127.0.0.1", "::1"]
 
 
-def _plain_get(url: str, timeout: float = 20, max_bytes: int = 2_000_000) -> HttpResponse:
-    """GET for the user's OWN search instance (the URL comes from their environment, never from a page). This is the one
-    fetch that is not held to the public-address rule, because a self-hosted instance usually lives on localhost or a
-    local network. It is therefore as narrow as it can be: that exact URL only, no redirect is followed, proxy settings
-    from the environment are ignored, no cookies, and the answer is size-capped. Page fetches never come here."""
-    p = urllib.parse.urlsplit(url)
-    if p.scheme not in ("http", "https"):
-        raise FetchRefused("search instance URL must be http or https")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+def _loopback_addrs(host: str, port: int) -> list[str] | None:
+    """The loopback addresses to connect to when host is exactly the name 'localhost' or a loopback IP literal, else
+    None (the guarded fetcher then judges the host). No DNS is done here: 'localhost' stands for the two loopback
+    addresses by definition (RFC 6761), so a name that a hosts file or a resolver points elsewhere is never reached
+    by this exception, and no second resolver exists beside the guard's."""
+    h = host.strip("[]").lower().rstrip(".")
     try:
-        with opener.open(req, timeout=timeout) as r:
-            return HttpResponse(r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(max_bytes), url)
-    except urllib.error.HTTPError as exc:
-        return HttpResponse(exc.code, {k.lower(): v for k, v in exc.headers.items()}, exc.read(2000), url)
-    except (OSError, ValueError) as exc:
-        raise FetchError(f"{type(exc).__name__}: {str(exc)[:120]}") from None
+        ip = ipaddress.ip_address(h)
+        return [str(ip)] if ip.is_loopback else None
+    except ValueError:
+        return list(LOOPBACK_NAME_ADDRS) if h == "localhost" else None
+
+
+def _plain_get(url: str, timeout: float = 20, max_bytes: int = 2_000_000, allow_localhost: bool = False) -> HttpResponse:
+    """Guarded GET for the user's search instance. Uses the same public-address guard and redirect policy as
+    guarded_get; loopback is allowed only with allow_localhost=True, and any redirect still goes through
+    guarded_get (refusing loopback, private, link-local, metadata and CGNAT targets)."""
+    nf = fnbf_netfetch
+    hdrs = {"User-Agent": UA, "Accept": "application/json"}
+    if allow_localhost:
+        if not isinstance(url, str) or not url or len(url) > 2048 or any(ord(c) < 33 or ord(c) == 127 for c in url):
+            raise FetchRefused("malformed search instance URL")
+        p = urllib.parse.urlsplit(url)
+        if p.scheme not in ("http", "https") or not p.hostname:
+            raise FetchRefused("search instance URL must be http or https with a host")
+        if p.username is not None or p.password is not None:
+            raise FetchRefused("credentials in the URL are not allowed")
+        port = p.port or (443 if p.scheme == "https" else 80)
+        addrs = _loopback_addrs(p.hostname, port)
+        if addrs:
+            path = urllib.parse.quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")
+            if p.query:
+                path += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
+            conn, last_err = None, None
+            for ip in addrs:
+                try:
+                    if p.scheme == "https":
+                        conn = http.client.HTTPSConnection(p.hostname, port, timeout=timeout,
+                                                           context=ssl.create_default_context())
+                        def _connect(conn=conn, ip=ip, port=port, host=p.hostname):
+                            sock = socket.create_connection((ip, port), conn.timeout)
+                            conn.sock = conn._context.wrap_socket(sock, server_hostname=host)
+                    else:
+                        conn = http.client.HTTPConnection(p.hostname, port, timeout=timeout)
+                        def _connect(conn=conn, ip=ip, port=port):
+                            conn.sock = socket.create_connection((ip, port), conn.timeout)
+                    conn.connect = _connect
+                    conn.request("GET", path, headers={**hdrs, "Connection": "close"})
+                    resp = conn.getresponse()
+                    break
+                except (OSError, http.client.HTTPException) as exc:
+                    last_err = FetchError(f"{type(exc).__name__}: {str(exc)[:120]}")
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        conn = None
+            else:
+                raise last_err or FetchError(f"could not connect to {p.hostname}")
+            try:
+                status = resp.status
+                rh = {k.lower(): v for k, v in resp.getheaders()}
+                if status in (301, 302, 303, 307, 308) and rh.get("location"):
+                    target = urllib.parse.urljoin(url, rh["location"])
+                    return _plain_get(target, timeout=timeout, max_bytes=max_bytes, allow_localhost=False)
+                raw = resp.read(max_bytes + 1)
+                return HttpResponse(status, rh, raw[:max_bytes], url, len(raw) > max_bytes)
+            except (OSError, http.client.HTTPException) as exc:
+                raise FetchError(f"{type(exc).__name__}: {str(exc)[:120]}") from None
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    try:
+        r = nf.make_fetcher(timeout=timeout, max_bytes=max_bytes, max_redirects=5)(url, headers=hdrs)
+    except nf.Refused as exc:
+        raise FetchRefused(str(exc)) from None
+    except nf.FetchError as exc:
+        raise FetchError(str(exc)) from None
+    return HttpResponse(r.status, r.headers, r.body, r.url, r.truncated)
 
 
 class SearxngSearch:
@@ -261,7 +325,7 @@ class SearxngSearch:
     settings; public instances usually answer 403 for the JSON format, so self-host one."""
 
     def __init__(self, base_url: str | None = None, env_var: str = ENV_SEARXNG, get=None, language: str = "",
-                 time_range: str = "", environ=None):
+                 time_range: str = "", environ=None, allow_localhost: bool | None = None):
         import os
         env = environ if environ is not None else os.environ
         base = base_url or env.get(env_var, "")
@@ -272,7 +336,9 @@ class SearxngSearch:
         if p.scheme not in ("http", "https") or not p.hostname:
             raise ResearchError(f"{env_var} must be an http(s) URL")
         self.base = base.rstrip("/")
-        self.get = get or _plain_get
+        self.allow_localhost = (env.get(ENV_SEARXNG_LOCALHOST, "").strip() == "1"
+                                if allow_localhost is None else bool(allow_localhost))
+        self.get = get or (lambda u: _plain_get(u, allow_localhost=self.allow_localhost))
         self.language, self.time_range = language, time_range
 
     def __call__(self, query: str) -> list[dict]:

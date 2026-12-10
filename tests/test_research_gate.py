@@ -293,6 +293,111 @@ class UrlAndSearchTests(unittest.TestCase):
                 eng.run_query("anything else")
 
 
+
+class SearxngLoopbackPolicy(unittest.TestCase):
+    """The user's search instance: public addresses only through the one guarded fetcher; loopback only with the
+    explicit opt-in FNBF_SEARXNG_ALLOW_LOCALHOST=1 and only for localhost or a loopback address; a redirect from
+    loopback is never followed. A throw-away HTTP server on 127.0.0.1, the address guard is NOT patched here."""
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/search"):
+                    body = json.dumps({"results": [{"url": "https://a.example/1", "title": "Harbor bridge repair",
+                                                    "content": "The repair finished in May."}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                elif self.path == "/redir-loop":
+                    body = b""
+                    self.send_response(302)
+                    self.send_header("Location", "/search?q=x")
+                elif self.path == "/redir-private":
+                    body = b""
+                    self.send_response(302)
+                    self.send_header("Location", "http://10.0.0.1/secret")
+                else:
+                    body = b"nope"
+                    self.send_response(404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        try:
+            cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        except OSError:
+            raise unittest.SkipTest("cannot open a loopback socket here")
+        cls.port = cls.srv.server_address[1]
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def url(self, path):
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def test_loopback_is_refused_by_default(self):
+        with self.assertRaises(cr.FetchRefused):
+            cr._plain_get(self.url("/search?q=x"))
+        sx = cr.SearxngSearch(base_url=self.url(""), environ={})
+        with self.assertRaises(cr.FetchRefused):
+            sx("harbor bridge")
+
+    def test_loopback_is_reachable_only_with_the_opt_in_and_ignores_proxy_variables(self):
+        old = {k: os.environ.get(k) for k in ("HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")}
+        os.environ.update(HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
+        os.environ.pop("NO_PROXY", None)
+        os.environ.pop("no_proxy", None)
+        try:
+            r = cr._plain_get(self.url("/search?q=x"), allow_localhost=True)
+            sx = cr.SearxngSearch(environ={cr.ENV_SEARXNG: self.url(""), cr.ENV_SEARXNG_LOCALHOST: "1"})
+            hits = sx("harbor bridge")
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(r.status, 200)                           # the proxy variable was ignored (nothing listens on port 9)
+        self.assertEqual([h["url"] for h in hits], ["https://a.example/1"])
+        # any other value than 1 is not an opt-in
+        sx = cr.SearxngSearch(environ={cr.ENV_SEARXNG: self.url(""), cr.ENV_SEARXNG_LOCALHOST: "yes"})
+        with self.assertRaises(cr.FetchRefused):
+            sx("harbor bridge")
+
+    def test_a_redirect_from_loopback_is_never_followed(self):
+        for path in ("/redir-loop", "/redir-private"):
+            with self.assertRaises(cr.FetchRefused, msg=path):
+                cr._plain_get(self.url(path), allow_localhost=True)
+
+    def test_the_opt_in_does_not_open_private_or_mixed_addresses(self):
+        import socket
+        for bad in ("http://10.0.0.1:8080/search?q=x", "http://192.168.1.50:8080/search?q=x",
+                    "http://169.254.169.254/search?q=x", "http://100.64.0.1/search?q=x"):
+            with self.assertRaises(cr.FetchRefused, msg=bad):
+                cr._plain_get(bad, allow_localhost=True)
+        real = socket.getaddrinfo
+
+        def no_dns(*a, **k):                      # the exception must never depend on a resolver
+            raise AssertionError("a name was resolved")
+        socket.getaddrinfo = no_dns
+        try:
+            self.assertEqual(cr._loopback_addrs("localhost", 80), ["127.0.0.1", "::1"])
+            self.assertIsNone(cr._loopback_addrs("localhost.evil.example", 80))
+            self.assertIsNone(cr._loopback_addrs("app.localhost", 80))
+        finally:
+            socket.getaddrinfo = real
+        self.assertEqual(cr._loopback_addrs("127.0.0.1", 80), ["127.0.0.1"])
+        self.assertIsNone(cr._loopback_addrs("searx.home.example", 80))
+        self.assertIsNone(cr._loopback_addrs("10.0.0.1", 80))
+
+
 class GuardedFetcherOnLoopback(unittest.TestCase):
     """Exercises guarded_get end to end against a throw-away HTTP server on 127.0.0.1 (no outside network).
     The loopback block is lifted only inside this test, by patching the address check."""
@@ -366,22 +471,6 @@ class GuardedFetcherOnLoopback(unittest.TestCase):
 
     def url(self, path):
         return f"http://127.0.0.1:{self.port}{path}"
-
-    def test_the_search_instance_request_follows_no_redirect_and_ignores_proxy_variables(self):
-        # the user's own SearXNG address is the one fetch that is not held to the public-address rule, so it must stay that
-        # exact URL: a redirect (to an internal address, say) is not followed and proxy settings from the environment do not apply
-        old = {k: os.environ.get(k) for k in ("HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")}
-        os.environ.update(HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
-        os.environ.pop("NO_PROXY", None)
-        os.environ.pop("no_proxy", None)
-        try:
-            direct = cr._plain_get(self.url("/ok"))
-            moved = cr._plain_get(self.url("/redir"))
-        finally:
-            for k, v in old.items():
-                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-        self.assertEqual(direct.status, 200)                      # the proxy variable was ignored (nothing listens on port 9)
-        self.assertEqual(moved.status, 302)                       # the redirect was not followed
 
     def test_plain_get_and_redirect(self):
         r = cr.guarded_get(self.url("/ok"))
