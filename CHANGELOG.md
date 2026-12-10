@@ -4,10 +4,22 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 
 ## [Unreleased]
 
-### Changed
-- Relicensed from MIT to the Apache License 2.0 (Copyright 2026 OverJK). Added an Apache-style NOTICE (it includes the former NOTICE.md) and TRADEMARKS.md for the names and the logo.
+### Security
+- One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
+  refused unless every address it resolves to is globally routable (private, loopback, link-local, carrier-grade NAT 100.64.0.0/10,
+  IPv4-mapped IPv6, NAT64, 6to4, Teredo and other special ranges are refused). The host is resolved once per connection and the socket
+  connects to the checked address, which closes the DNS-rebinding window. Proxy variables from the environment are ignored.
+- yt-dlp runs behind a loopback proxy that applies the same rule to its own lookups and redirects; option injection through a URL is
+  closed (`--` before the URL); ffmpeg and ffprobe read local files only (`-protocol_whitelist file`) and playlists or manifests saved under a media name are refused.
+- A guard refusal at the robots.txt step refuses the whole fetch (it used to count as "allowed").
+- Text from pages is neutralised in `report.md`: no remote images, no raw HTML, no live links (addresses are shown as code), no injected headings
+  or table rows, control and bidirectional characters removed.
+- Hostile or malformed input no longer ends in a traceback: deeply nested markup and JSON are read iteratively with caps, bad files and wrong
+  JSON shapes give `error: ...` and exit 2 (`FNBF_DEBUG=1` restores the traceback).
 
 ### Added
+- CI: a bash shell for every step (a failing command fails the step on Windows too), an "extras" job with ffmpeg, the MCP SDK and OCR, and a
+  list in the README of what CI does not cover. Dependabot for GitHub Actions and pip.
 - One-command install: install.sh and install.ps1 (detect Claude Code, Codex, Gemini CLI, Cursor, Claude Desktop; copy the skill, write MCP entries, install the CLI with pipx or uv; --dry-run and --uninstall), Cursor rule, GEMINI.md, .mcp.json, docs/install.md.
 - Provider-agnostic cross-check judges: FNBF_JUDGE_A / FNBF_JUDGE_B or judges.json, vendor normalisation, `crossexam judges`, and a labelled "single-family check, lower confidence" mode behind an explicit opt-in. MCP tools crossexam_judges, crossexam_prompt, crossexam_merge.
 - Phase 3 media pipeline (docs/media.md): `check <video-url>` and `check --file clip.mp4`. yt-dlp metadata and a small download for public
@@ -24,15 +36,23 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   placeholders, a fictional news inset box and ticker), and an end-to-end test that checks the splice and inset hints.
 - Status TOOLS_MISSING (exit 3) when ffmpeg or ffprobe is absent; options --media, --no-transcribe, --no-ocr, --whisper-model, --max-seconds.
 
-### Fixed
-- The pip/pipx package now contains every engine module and the IFCN snapshot (the earlier module list was incomplete); `fnbf ifcn refresh` writes to FNBF_HOME when there is no clone.
-
 ### Changed
+- Relicensed from MIT to the Apache License 2.0 (Copyright 2026 OverJK). Added an Apache-style NOTICE (it includes the former NOTICE.md) and TRADEMARKS.md for the names and the logo.
 - Inset detection also finds borderless insets (a region closed by step edges with its own texture, persistent over keyframes, with a
   motion comparison inside vs outside).
 - Downloaded media is kept as evidence with its sha256 by default; `--no-keep-media` deletes it after the analysis.
 - The media end-to-end test runs by default when ffmpeg, ffprobe and rapidocr are present (`FNBF_SKIP_MEDIA_E2E=1` skips it).
 - The Phase 3 tools in the integrations registry are wired (gallery-dl stays registered, not wired).
+
+### Fixed
+- The plugin's MCP server starts from a plugin install: `.mcp.json` uses `${CLAUDE_PLUGIN_ROOT}` and an interpreter you can set with `FNBF_PYTHON`, and the
+  server falls back to a built-in stdio implementation when the `mcp` SDK is not installed. A test starts it and lists the tools.
+- `install.ps1` no longer calls `exit` (it closed the terminal when run with `irm | iex`); `install.sh` is executable.
+- Neutral wording ("the user"); two handoffs to skills that are not public are replaced by plain ffmpeg commands in docs/media.md.
+- Test fixtures use fictional people and example domains only.
+- NOTICE credits the IFCN snapshot and includes the MIT text of the adapted code; the version is the same everywhere; the bug template, CITATION.cff and
+  the roadmap no longer contradict the README.
+- The pip/pipx package now contains every engine module and the IFCN snapshot (the earlier module list was incomplete); `fnbf ifcn refresh` writes to FNBF_HOME when there is no clone.
 
 ## [0.3.0] - 2026-12-09
 
