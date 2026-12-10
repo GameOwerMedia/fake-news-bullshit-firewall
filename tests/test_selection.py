@@ -15,10 +15,10 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual((a["quote"], a["speaker"]), ("She was an incredibly brave woman", "Yurii"))
 
     def test_according_to_and_polish(self):
-        a = K.attribution('According to President Zelensky, "the strike killed 72 civilians in one place".')
-        self.assertEqual(a["speaker"], "President Zelensky")
-        a = K.attribution('Premier Donald Tusk powiedział: "nie będzie podwyżek podatków w 2026 roku".')
-        self.assertEqual((a["speaker"], a["verb"]), ("Premier Donald Tusk", "powiedział"))
+        a = K.attribution('According to Minister Fictus, "the flood killed 72 residents in one place".')
+        self.assertEqual(a["speaker"], "Minister Fictus")
+        a = K.attribution('Premier Jan Przykładowy powiedział: "nie będzie podwyżek podatków w 2026 roku".')
+        self.assertEqual((a["speaker"], a["verb"]), ("Premier Jan Przykładowy", "powiedział"))
 
     def test_pronoun_is_unresolved_and_no_verb_is_no_attribution(self):
         a = K.attribution('He said "this is not true at all".')
@@ -36,8 +36,8 @@ class FillerAndDuplicates(unittest.TestCase):
         self.assertFalse(K.is_filler("The council approved 4.2 million for the new bridge in 2026."))
 
     def test_near_duplicate(self):
-        self.assertTrue(K.near_duplicate("Russian bombs killed at least 72 people in Komyshuvakha",
-                                         "At least 72 people were killed by Russian bombs in Komyshuvakha."))
+        self.assertTrue(K.near_duplicate("Flood waters killed at least 72 people in Brindlemoor",
+                                         "At least 72 people were killed by flood waters in Brindlemoor."))
         self.assertFalse(K.near_duplicate("The bridge will cost 4 million", "The school will close next year"))
 
 

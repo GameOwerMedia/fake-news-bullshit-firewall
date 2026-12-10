@@ -66,7 +66,7 @@ class StatusTests(unittest.TestCase):
 
 class SingleFamilyMergeTests(unittest.TestCase):
     def rep(self):
-        return TE.report_with(TE.fact("C1", "Bombs killed 72 people in Komyshuvakha."))
+        return TE.report_with(TE.fact("C1", "Floods killed 72 people in Brindlemoor."))
 
     def test_refused_by_default_with_a_hint(self):
         r = CX.merge(self.rep(), TE.judge("A", "Anthropic", [("C1", "TRUE", "HIGH")]), TE.judge("B", "claude", [("C1", "TRUE", "HIGH")]))
@@ -133,7 +133,7 @@ class CliTests(unittest.TestCase):
     def test_merge_cli_refuses_then_labels_on_opt_in(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            rep = TE.report_with(TE.fact("C1", "Bombs killed 72 people in Komyshuvakha."))
+            rep = TE.report_with(TE.fact("C1", "Floods killed 72 people in Brindlemoor."))
             (d / "r.json").write_text(json.dumps(rep), encoding="utf-8")
             (d / "a.json").write_text(json.dumps(TE.judge("A", "openai", [("C1", "TRUE", "MEDIUM")])), encoding="utf-8")
             (d / "b.json").write_text(json.dumps(TE.judge("B", "openai", [("C1", "TRUE", "MEDIUM")])), encoding="utf-8")

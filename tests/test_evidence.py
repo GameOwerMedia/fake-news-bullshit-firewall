@@ -59,13 +59,13 @@ class Router:
         raise FetchError("no route: " + url)
 
 
-GFC = {"claims": [{"text": "72 killed in Komyshuvakha", "claimant": "Social media", "claimReview": [
-    {"publisher": {"name": "AFP Fact Check", "site": "factcheck.afp.com"}, "url": "https://factcheck.afp.com/doc.123",
-     "title": "Yes, the strike killed 72", "reviewDate": "2026-11-05T10:00:00Z", "textualRating": "True"}]}]}
-WIKI = {"pages": [{"key": "Komyshuvakha", "title": "Komyshuvakha", "excerpt": "a <span class=\"searchmatch\">village</span>", "description": "village in Ukraine"}]}
-WD = {"search": [{"id": "Q946", "label": "Donald Tusk", "description": "Polish politician"}]}
-GDELT = {"articles": [{"url": "https://news.example.org/story", "title": "Strike kills 72", "domain": "news.example.org", "seendate": "20261103T101500Z"},
-                      {"url": "https://www.news.example.org/story?utm_source=x", "title": "Strike kills 72 (copy)", "domain": "news.example.org", "seendate": "20261103T111500Z"}]}
+GFC = {"claims": [{"text": "72 killed in Brindlemoor", "claimant": "Social media", "claimReview": [
+    {"publisher": {"name": "Example Fact Check", "site": "factcheck.example.org"}, "url": "https://factcheck.example.org/doc.123",
+     "title": "Yes, the flood killed 72", "reviewDate": "2026-11-05T10:00:00Z", "textualRating": "True"}]}]}
+WIKI = {"pages": [{"key": "Brindlemoor", "title": "Brindlemoor", "excerpt": "a <span class=\"searchmatch\">village</span>", "description": "fictional village (test data)"}]}
+WD = {"search": [{"id": "Q9990001", "label": "Jan Przykładowy", "description": "fictional politician (test data)"}]}
+GDELT = {"articles": [{"url": "https://news.example.org/story", "title": "Flood kills 72", "domain": "news.example.org", "seendate": "20261103T101500Z"},
+                      {"url": "https://www.news.example.org/story?utm_source=x", "title": "Flood kills 72 (copy)", "domain": "news.example.org", "seendate": "20261103T111500Z"}]}
 OA = {"results": [{"display_name": "Microplastics in the human brain", "doi": "https://doi.org/10.1/abc", "publication_date": "2024-09-16",
                    "primary_location": {"source": {"display_name": "JAMA Network Open"}}}]}
 CR = {"message": {"items": [{"title": ["Microplastics paper"], "URL": "https://doi.org/10.2/xyz", "issued": {"date-parts": [(2023, 2, 14)]},
@@ -107,7 +107,7 @@ class EvidenceRunTests(unittest.TestCase):
         return log, net
 
     def test_without_key_google_is_not_configured_and_never_called(self):
-        rep = report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha on 2 November 2026.", entities=["Komyshuvakha"]))
+        rep = report_with(fact("C1", "A flood killed 72 people in Brindlemoor on 2 November 2026.", entities=["Brindlemoor"]))
         log, net = self.run_ev(rep)
         self.assertEqual(log["providers"]["google_factcheck"], "not configured (FNBF_GOOGLE_FACTCHECK_KEY)")
         self.assertFalse(any("factchecktools" in u for u in net.calls))
@@ -118,8 +118,8 @@ class EvidenceRunTests(unittest.TestCase):
         self.assertEqual(S.validate(rep), [])
 
     def test_claimreview_with_key_ifcn_and_redaction(self):
-        rep = report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha on 2 November 2026.", entities=["Komyshuvakha"]))
-        snap = {"retrieved": "2026-12-09", "signatories": [{"name": "AFP Fact Check", "domain": "factcheck.afp.com", "status": "Verified Signatory", "expired": False}]}
+        rep = report_with(fact("C1", "A flood killed 72 people in Brindlemoor on 2 November 2026.", entities=["Brindlemoor"]))
+        snap = {"retrieved": "2026-12-09", "signatories": [{"name": "Example Fact Check", "domain": "factcheck.example.org", "status": "Verified Signatory", "expired": False}]}
         log, net = self.run_ev(rep, env={"FNBF_GOOGLE_FACTCHECK_KEY": KEY}, ifcn=snap)
         c = rep["claims"][0]
         cr = [x for x in c["leads"] if x["kind"] == "claimreview"]
@@ -130,7 +130,7 @@ class EvidenceRunTests(unittest.TestCase):
         self.assertTrue(any(KEY in u for u in net.calls), "the key is sent to the API only")
 
     def test_key_never_in_errors(self):
-        rep = report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha.", entities=["Komyshuvakha"]))
+        rep = report_with(fact("C1", "A flood killed 72 people in Brindlemoor.", entities=["Brindlemoor"]))
         routes = dict(ALL, **{"https://factchecktools.googleapis.com/": FetchError("boom key=" + KEY)})
         self.run_ev(rep, env={"FNBF_GOOGLE_FACTCHECK_KEY": KEY})
         log, _ = self.run_ev(rep, env={"FNBF_GOOGLE_FACTCHECK_KEY": KEY}, routes=routes)
@@ -150,8 +150,8 @@ class EvidenceRunTests(unittest.TestCase):
         self.assertGreaterEqual(rep["claims"][0]["lead_summary"]["primary"], 2)
 
     def test_rate_limit_stops_provider(self):
-        rep = report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha.", entities=["Komyshuvakha"]),
-                          fact("C2", "Ukraine said 40 people were wounded in Komyshuvakha.", entities=["Ukraine"]))
+        rep = report_with(fact("C1", "A flood killed 72 people in Brindlemoor.", entities=["Brindlemoor"]),
+                          fact("C2", "Officials in Fictovia said 40 people were hurt in Brindlemoor.", entities=["Fictovia"]))
         routes = dict(ALL, **{"https://api.gdeltproject.org/": jresp({}, status=429)})
         slept = []
         net = Router(routes)
@@ -163,7 +163,7 @@ class EvidenceRunTests(unittest.TestCase):
         X429 = X.resp(status=429, body="", headers={"retry-after": "7"})
         net = Router(dict(ALL, **{"https://api.gdeltproject.org/": X429}))
         slept = []
-        E.run_evidence(report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha.", entities=["Komyshuvakha"])), http_get=net, env={"FNBF_PROVIDERS": "gdelt"}, sleep=slept.append)
+        E.run_evidence(report_with(fact("C1", "A flood killed 72 people in Brindlemoor.", entities=["Brindlemoor"])), http_get=net, env={"FNBF_PROVIDERS": "gdelt"}, sleep=slept.append)
         self.assertIn(7.0, slept)
 
     def test_rejection_page_is_an_error_not_a_crash(self):
@@ -175,27 +175,27 @@ class EvidenceRunTests(unittest.TestCase):
     def test_isap_eurostat_wikidata_applicability(self):
         law = fact("C1", "Ustawa o ochronie danych osobowych z 2018 roku wprowadziła nowe kary.")
         stat = fact("C2", "Unemployment in Poland fell to 3.2% in October.", entities=["Poland"])
-        q = quote("C3", 'Donald Tusk said "there will be no tax rises in 2026".', "there will be no tax rises in 2026", "Donald Tusk")
+        q = quote("C3", 'Jan Przykładowy said "there will be no tax rises in 2026".', "there will be no tax rises in 2026", "Jan Przykładowy")
         rep = report_with(law, stat, q, lang="pl")
         self.run_ev(rep)
         self.assertEqual([x["title"][:23] for x in law["leads"] if x["provider"] == "isap"], ["Ustawa z dnia 10 maja 2"])
         es = [x for x in stat["leads"] if x["provider"] == "eurostat"]
         self.assertEqual(len(es), 1)
         self.assertIn("(PL)", es[0]["snippet"])
-        self.assertTrue(any(x["provider"] == "wikidata" and x["entity"] == "Q946" for x in q["leads"]))
-        self.assertIn("Donald Tusk", q["lead_summary"]["query"])
+        self.assertTrue(any(x["provider"] == "wikidata" and x["entity"] == "Q9990001" for x in q["leads"]))
+        self.assertIn("Jan Przykładowy", q["lead_summary"]["query"])
 
     def test_opinions_are_not_searched_and_rate_interval_is_respected(self):
         op = S.new_claim("C1", "I think this is a disgrace.", "OPINION")
-        rep = report_with(op, fact("C2", "Russian bombs killed 72 people in Komyshuvakha.", entities=["Komyshuvakha"]),
-                          fact("C3", "Officials said 40 were wounded in Komyshuvakha in 2026.", entities=["Komyshuvakha"]))
+        rep = report_with(op, fact("C2", "A flood killed 72 people in Brindlemoor.", entities=["Brindlemoor"]),
+                          fact("C3", "Officials said 40 were hurt in Brindlemoor in 2026.", entities=["Brindlemoor"]))
         slept = []
         E.run_evidence(rep, http_get=Router(ALL), env={"FNBF_PROVIDERS": "gdelt"}, sleep=slept.append)
         self.assertNotIn("leads", op)
         self.assertTrue(slept and max(slept) > 8, "GDELT calls are spaced (10 s)")
 
     def test_render_shows_leads(self):
-        rep = report_with(fact("C1", "Russian bombs killed 72 people in Komyshuvakha.", entities=["Komyshuvakha"]))
+        rep = report_with(fact("C1", "A flood killed 72 people in Brindlemoor.", entities=["Brindlemoor"]))
         self.run_ev(rep, env={"FNBF_GOOGLE_FACTCHECK_KEY": KEY})
         md = R.render_markdown(rep, "en")
         self.assertIn("Leads (search hits, not evidence yet)", md)
@@ -217,7 +217,7 @@ class EvidenceRunTests(unittest.TestCase):
 
 class IfcnTests(unittest.TestCase):
     API = {"organizations": [
-        {"name": " Demagog  Association ", "slug": "demagog-association", "organization_owner": {"name": "Person Name", "website": "https://www.demagog.org.pl/"},
+        {"name": " Acme  Fact Association ", "slug": "acme-fact-association", "organization_owner": {"name": "Person Name", "website": "https://www.acme-facts.example.org/"},
          "signatory_status": "Verified Signatory", "signatory_status_approval_date": "2024-10-04T00:00:00Z", "expired": False,
          "applications": [{"assignedAssessor": {"name": "Some Person"}}]},
         {"name": "Old Checker", "slug": "old", "organization_owner": {"website": "oldcheck.example.org"}, "signatory_status": "Expired Signatory", "expired": False},
@@ -226,17 +226,17 @@ class IfcnTests(unittest.TestCase):
     def test_parse_keeps_organisations_only(self):
         snap = I.build_snapshot(self.API, "2026-12-09")
         self.assertEqual(snap["count"], 2)
-        self.assertEqual(snap["signatories"][0], {"name": "Demagog Association", "slug": "demagog-association", "domain": "demagog.org.pl",
+        self.assertEqual(snap["signatories"][0], {"name": "Acme Fact Association", "slug": "acme-fact-association", "domain": "acme-facts.example.org",
                                                   "status": "Verified Signatory", "approved": "2024-10-04", "expired": False})
         self.assertNotIn("Person", json.dumps(snap))
         self.assertTrue(snap["source_url"].startswith("https://") and snap["retrieved"] == "2026-12-09")
 
     def test_lookup(self):
         snap = I.build_snapshot(self.API, "2026-12-09")
-        self.assertEqual(I.lookup("https://demagog.org.pl/wypowiedzi/x", snap)["status"], "yes")
+        self.assertEqual(I.lookup("https://acme-facts.example.org/statements/x", snap)["status"], "yes")
         self.assertEqual(I.lookup("oldcheck.example.org", snap)["status"], "no")
         self.assertEqual(I.lookup("random.example.com", snap)["status"], "no")
-        self.assertEqual(I.lookup("demagog.org.pl", {})["status"], "unknown")
+        self.assertEqual(I.lookup("acme-facts.example.org", {})["status"], "unknown")
 
     def test_committed_snapshot(self):
         snap = I.load()
@@ -272,7 +272,7 @@ def judge(label, family, verdicts, ev=True, **extra):
 
 class CrossExamTests(unittest.TestCase):
     def rep(self):
-        return report_with(fact("C1", "Bombs killed 72 people in Komyshuvakha."), fact("C2", "It was the worst attack since 2022."),
+        return report_with(fact("C1", "Floods killed 72 people in Brindlemoor."), fact("C2", "It was the worst flood since 2022."),
                            quote("C3", 'Yurii said "come with me" that day.', "come with me", "Yurii"),
                            fact("C4", "The village has 5000 inhabitants."))
 

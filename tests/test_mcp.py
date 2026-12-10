@@ -27,7 +27,7 @@ class McpToolTests(unittest.TestCase):
         import json
         import os
         import test_evidence as TE
-        rep = TE.report_with(TE.fact("C1", "Bombs killed 72 people in Komyshuvakha."))
+        rep = TE.report_with(TE.fact("C1", "Floods killed 72 people in Brindlemoor."))
         old = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("FNBF_")}
         try:
             os.environ["FNBF_JUDGE_A"], os.environ["FNBF_JUDGE_B"] = "gpt-5", "o3"
