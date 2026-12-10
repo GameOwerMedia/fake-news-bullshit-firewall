@@ -59,6 +59,10 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   (it was 500,000). `--ignore-robots` stays the one explicit opt-in, on the command line only.
 - The account check refuses a repeated `--name` (BAD_NAME) or `--purpose` with exit 2 before any request; before, a plain store action kept the last value and
   checked only that name.
+- `research fetch --query ... --kind primary` dropped the kind, so the sources it fetched could not be counted as primary by `research gaps`; the kind is
+  now passed on.
+- A span that starts or ends in the middle of a word was refused with the plain "not found verbatim"; the message now says that its start or end falls
+  inside a word and that a span must begin and end on a word boundary.
 - Network and media code:
   - robots.txt errors (a network error, a 5xx answer, another status that is neither 2xx nor 4xx) no longer read as "allowed": the page is not fetched (see
     the robots.txt entry above).
