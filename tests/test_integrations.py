@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import helpers  # noqa: F401  (puts the scripts folder on sys.path)
 import fnbf_integrations as fi
@@ -87,6 +88,18 @@ class DetectTests(unittest.TestCase):
             r = fi.detect(tool("maigret"), {}, {"FNBF_OSINT_ROOT": str(p)}, which=NO_PATH)
             self.assertTrue(r["found"])
             self.assertEqual(r["via"], "osint-root")
+
+    def test_osint_root_prefers_extensionless_outside_windows(self):
+        d, p = tmp()
+        with d:
+            touch(p / "maigret" / "maigret")
+            touch(p / "maigret" / "maigret.cmd")
+            with mock.patch.object(fi, "_is_windows", return_value=False):
+                r = fi.detect(tool("maigret"), {}, {"FNBF_OSINT_ROOT": str(p)}, which=NO_PATH)
+                self.assertEqual(Path(r["path"]).name, "maigret")
+            with mock.patch.object(fi, "_is_windows", return_value=True):
+                r = fi.detect(tool("maigret"), {}, {"FNBF_OSINT_ROOT": str(p)}, which=NO_PATH)
+                self.assertEqual(Path(r["path"]).name, "maigret.cmd")
 
     def test_found_in_osint_root(self):
         d, p = tmp()

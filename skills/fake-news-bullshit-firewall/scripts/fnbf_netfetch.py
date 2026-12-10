@@ -176,7 +176,10 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             if why:
                 raise Refused(why)
             p = urllib.parse.urlsplit(current)
-            host = p.hostname.encode("idna").decode("ascii") if not p.hostname.isascii() else p.hostname
+            try:
+                host = p.hostname.encode("idna").decode("ascii") if not p.hostname.isascii() else p.hostname
+            except UnicodeError:
+                raise Refused("host name cannot be encoded") from None
             port = p.port or (443 if p.scheme == "https" else 80)
             try:                                  # an IP literal is judged as written, without asking DNS
                 addrs = [str(ipaddress.ip_address(host))]
@@ -222,10 +225,15 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     k = k.lower()
                     rh[k] = f"{rh[k]}, {v}" if k in rh else v
                 if status in (301, 302, 303, 307, 308) and rh.get("location"):
+                    nxt = urllib.parse.urljoin(current, rh["location"])
+                    if p.scheme == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
+                        raise Refused("redirect downgrade from https to http is refused")
                     chain.append(current)
-                    current = urllib.parse.urljoin(current, rh["location"])
+                    current = nxt
                     continue
                 raw = b"" if method == "HEAD" else resp.read(max_bytes + 1)
+            except Refused:
+                raise
             except socket.timeout:
                 raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
             except (OSError, http.client.HTTPException) as exc:

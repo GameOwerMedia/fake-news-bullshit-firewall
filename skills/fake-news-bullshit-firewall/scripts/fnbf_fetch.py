@@ -117,6 +117,8 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         newurl = urllib.parse.urljoin(req.full_url, newurl)
+        if urllib.parse.urlsplit(req.full_url).scheme.lower() == "https" and urllib.parse.urlsplit(newurl).scheme.lower() == "http":
+            raise urllib.error.URLError(fnbf_netguard.Refused("redirect refused: downgrade from https to http"))
         why = url_problem(newurl)  # the address itself is checked when the next hop connects
         if why:
             raise urllib.error.URLError(fnbf_netguard.Refused(f"redirect refused: {why}"))
@@ -130,7 +132,7 @@ def _gunzip(body: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool]:
     try:
         out = zlib.decompressobj(wbits).decompress(body, max_bytes + 1)
     except zlib.error:
-        return body, False
+        raise FetchError("undecodable compressed body") from None
     return out[:max_bytes], len(out) > max_bytes
 
 

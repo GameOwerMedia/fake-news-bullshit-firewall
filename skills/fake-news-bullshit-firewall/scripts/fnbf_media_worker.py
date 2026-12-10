@@ -43,6 +43,7 @@ def ocr(out: Path, frames_dir: Path) -> int:
     logged = _Warnings()
     t0 = time.time()
     eng = RapidOCR()
+    startup = len(logged.records)
     res, failed, secs = {}, {}, {}
     for p in sorted(frames_dir.glob("kf_*.jpg")):
         mark, t1 = len(logged.records), time.time()
@@ -63,6 +64,12 @@ def ocr(out: Path, frames_dir: Path) -> int:
         if not rows and len(logged.records) > mark:
             failed[p.name] = "engine warning and no text: " + logged.records[mark][:160]   # empty because of an engine problem
         res[p.name] = rows
+    if startup and not any(res.values()):
+        msg = "engine warning at startup and no text: " + logged.records[0][:160]
+        for name in res:
+            failed.setdefault(name, msg)
+        if not failed:
+            failed["startup"] = msg
     out.write_text(json.dumps({"engine": "rapidocr", "frames": res, "failed": failed, "warnings": logged.records[:20],
                                "seconds": round(time.time() - t0, 1), "frame_seconds": secs}, ensure_ascii=False), encoding="utf-8")
     return 0

@@ -1,4 +1,7 @@
 """Offline unit tests for Phase 3 media helpers. No ffmpeg, no OCR, no whisper."""
+import os
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -176,6 +179,119 @@ class YtdlpRunTests(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN", env)
         self.assertNotIn("FNBF_GOOGLE_FACTCHECK_KEY", env)
         self.assertEqual(env["HF_HUB_OFFLINE"], "1")
+
+
+class HardeningTests(unittest.TestCase):
+    def test_exiftool_disables_cwd_config(self):
+        seen = []
+
+        def fake_run(argv, timeout=120):
+            seen.append(list(argv))
+            return {"ok": True, "code": 0, "out": '[{"CreateDate": "2026:01:01 00:00:00"}]', "err": ""}
+
+        info, _, _ = M.provenance(Path("clip.mp4"), {"exiftool": {"found": True, "path": "exiftool"}}, fake_run)
+        self.assertEqual(seen[0][:3], ["exiftool", "-config", ""])
+        self.assertIn("CreateDate", info["exiftool"])
+
+    def test_ffmpeg_stages_clear_stale_files_and_fail_on_nonzero_exit(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            (work / "scene.txt").write_text("pts_time:1.0\nlavfi.scene_score=0.9\n", encoding="utf-8")
+            (work / "audio.txt").write_text("pts_time:1.0\nlavfi.astats.Overall.RMS_level=-20.0\n", encoding="utf-8")
+            (work / "kf_0001.jpg").write_bytes(b"\xff\xd8\xff")
+            (work / "gray.raw").write_bytes(b"\x00" * (M.GRAY_W * M.GRAY_H))
+            seen_files = []
+
+            def fail_run(argv, timeout=900, cwd=None):
+                seen_files.append(sorted(p.name for p in work.iterdir()))
+                return {"ok": False, "code": 1, "out": "", "err": "ffmpeg failed"}
+
+            st_scene, st_audio, st_kf = {}, {}, {}
+            self.assertEqual(M.scene_scores(Path("a.mp4"), "ffmpeg", work, fail_run, 60, stage=st_scene), [])
+            self.assertNotIn("scene.txt", seen_files[0])
+            self.assertEqual(st_scene["status"], "failed")
+
+            self.assertEqual(M.audio_levels(Path("a.mp4"), "ffmpeg", work, fail_run, 60, stage=st_audio), [])
+            self.assertNotIn("audio.txt", seen_files[1])
+            self.assertEqual(st_audio["status"], "failed")
+
+            self.assertEqual(M.keyframes(Path("a.mp4"), "ffmpeg", work, fail_run, 60, 10, stage=st_kf), [])
+            self.assertNotIn("kf_0001.jpg", seen_files[2])
+            self.assertNotIn("gray.raw", seen_files[2])
+            self.assertEqual(st_kf["status"], "failed")
+
+    def test_run_media_records_failed_ffmpeg_stages(self):
+        probe_out = '{"format": {"duration": "10.0", "size": "100"}, "streams": [{"codec_type": "video", "codec_name": "h264", "width": 640, "height": 360}, {"codec_type": "audio", "codec_name": "aac"}]}'
+
+        def fake_runner(argv, **kw):
+            if Path(argv[0]).stem == "ffprobe":
+                return Proc(0, probe_out, "")
+            return Proc(1, "", "ffmpeg boom")
+
+        tools = {n: {"name": n, "found": n in ("ffmpeg", "ffprobe"), "path": n if n in ("ffmpeg", "ffprobe") else None} for n in M.MEDIA_TOOLS}
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "clip.mp4"
+            p.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+            out = M.run_media(folder=Path(td) / "out", file=str(p), tools=tools, runner=fake_runner, ocr=False, transcribe=False)
+            stages = out["media"]["stages"]
+            self.assertEqual(stages["scene"]["status"], "failed")
+            self.assertEqual(stages["audio"]["status"], "failed")
+            self.assertEqual(stages["keyframes"]["status"], "failed")
+            notices = "\n".join(out["media"]["notices"])
+            self.assertIn("STAGE FAILED: scene-cut detection", notices)
+            self.assertIn("STAGE FAILED: audio-level analysis", notices)
+            self.assertIn("STAGE FAILED: keyframe extraction", notices)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job Object test")
+    def test_runner_timeout_kills_grandchild_on_windows(self):
+        import ctypes
+        from ctypes import wintypes
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            pid_file = td_p / "grandchild.pid"
+            err_file = td_p / "child.err"
+            script = td_p / "child.py"
+            script.write_text(
+                "import subprocess, sys, time\n"
+                "try:\n"
+                "    p = subprocess.Popen([sys.executable, '-S', '-c', 'import time; time.sleep(60)'])\n"
+                f"    with open({str(pid_file)!r}, 'w', encoding='utf-8') as f:\n"
+                "        f.write(str(p.pid))\n"
+                "    time.sleep(60)\n"
+                "except BaseException as exc:\n"
+                f"    with open({str(err_file)!r}, 'w', encoding='utf-8') as f:\n"
+                "        f.write(repr(exc))\n"
+                "    raise\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(M.FI, "BELOW_NORMAL", 0):
+                run = M.Runner()
+                res = run([sys.executable, "-S", str(script)], timeout=4)
+            self.assertFalse(res["ok"])
+            self.assertIn("timeout", res["err"])
+            err_txt = err_file.read_text(encoding="utf-8") if err_file.is_file() else ""
+            self.assertTrue(pid_file.is_file(), f"child did not spawn grandchild before timeout: res={res} child_err={err_txt!r}")
+            gpid = int(pid_file.read_text(encoding="utf-8").strip())
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            k32.WaitForSingleObject.restype = wintypes.DWORD
+            k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            k32.TerminateProcess.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
+            h = k32.OpenProcess(0x00100001, False, gpid)  # SYNCHRONIZE | PROCESS_TERMINATE
+            if h:
+                try:
+                    wait = k32.WaitForSingleObject(h, 2000)
+                    if wait != 0:
+                        k32.TerminateProcess(h, 1)
+                    self.assertEqual(wait, 0, f"grandchild process {gpid} survived Runner timeout")
+                finally:
+                    k32.CloseHandle(h)
 
 
 if __name__ == "__main__":

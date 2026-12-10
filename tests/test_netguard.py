@@ -14,6 +14,7 @@ from unittest import mock
 import fixtures as X
 import fnbf_fetch as F
 import fnbf_media as M
+import fnbf_netfetch as NF
 import fnbf_netguard as G
 import fnbf_schema as S
 import fnbf_verify as V
@@ -343,6 +344,40 @@ class GuardProxyTests(unittest.TestCase):
                     got += chunk
             self.assertEqual(got, b"echo:hello\n")
             self.assertEqual(p.refused, [])
+
+
+class NetfetchSafetyTests(unittest.TestCase):
+    def test_https_to_http_redirect_downgrade_is_refused(self):
+        opened = []
+
+        class FakeResp:
+            status = 302
+            def getheaders(self):
+                return [("Location", "http://news.example.com/a")]
+            def read(self, n):
+                return b""
+
+        class FakeConn:
+            def request(self, *a, **k):
+                pass
+            def getresponse(self):
+                return FakeResp()
+            def close(self):
+                pass
+
+        def opener(scheme, host, ip, port, timeout):
+            opened.append((scheme, host, port))
+            return FakeConn()
+
+        fetch = NF.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=opener)
+        with self.assertRaises(NF.Refused):
+            fetch("https://news.example.com/a")
+        self.assertEqual(opened, [("https", "news.example.com", 443)])
+
+    def test_unencodable_idna_host_raises_refused_not_unicode_error(self):
+        fetch = NF.make_fetcher(resolver=lambda h, p: ["93.184.216.34"])
+        with self.assertRaises(NF.Refused):
+            fetch("http://\uffff.example.com/")
 
 
 if __name__ == "__main__":

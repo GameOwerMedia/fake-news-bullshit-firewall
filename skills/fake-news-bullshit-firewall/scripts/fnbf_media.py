@@ -108,6 +108,81 @@ def child_env(env=None) -> dict:
     return out
 
 
+def _run_in_job(argv: list[str], **kw):
+    """Windows only: run the child inside a Job Object with KILL_ON_JOB_CLOSE so a timeout terminates
+    grandchildren (e.g. ffmpeg started by yt-dlp) together with the direct child."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _BasicLimit(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _IoCounters(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class _ExtendedLimit(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _BasicLimit),
+            ("IoInfo", _IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k32.SetInformationJobObject.restype = wintypes.BOOL
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k32.AssignProcessToJobObject.restype = wintypes.BOOL
+    k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.TerminateJobObject.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    timeout = kw.pop("timeout", None)
+    kw.pop("capture_output", None)
+    kw["stdout"] = subprocess.PIPE
+    kw["stderr"] = subprocess.PIPE
+    job = k32.CreateJobObjectW(None, None)
+    if job:
+        info = _ExtendedLimit()
+        info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(job)
+            job = None
+    try:
+        with subprocess.Popen(argv, **kw) as proc:
+            if job:
+                k32.AssignProcessToJobObject(job, int(proc._handle))
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                if job:
+                    k32.TerminateJobObject(job, 1)
+                proc.kill()
+                proc.communicate()
+                raise
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    finally:
+        if job:
+            k32.CloseHandle(job)
+
+
 class Runner:
     """One external process at a time, below-normal priority on Windows, a timeout, no shell, a clean env."""
 
@@ -123,7 +198,7 @@ class Runner:
             kw["creationflags"] = FI.BELOW_NORMAL
         entry = {"tool": Path(argv[0]).stem, "args": len(argv) - 1}
         try:
-            p = self.runner(argv, **kw)
+            p = _run_in_job(argv, **kw) if (os.name == "nt" and self.runner is subprocess.run) else self.runner(argv, **kw)
         except subprocess.TimeoutExpired:
             entry["result"] = f"timeout after {timeout}s"
             self.log.append(entry)
@@ -246,34 +321,70 @@ def parse_frame_meta(text: str, key: str) -> list:
     return out
 
 
-def scene_scores(path: Path, exe: str, work: Path, run, max_seconds: int) -> list:
+def scene_scores(path: Path, exe: str, work: Path, run, max_seconds: int, *, stage: dict | None = None) -> list:
     work.mkdir(parents=True, exist_ok=True)
-    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-an",
-         "-vf", "scale=160:90,select='gte(scene,0)',metadata=print:file=scene.txt", "-f", "null", "-"], timeout=900, cwd=work)
     f = work / "scene.txt"
-    return parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.scene_score") if f.is_file() else []
+    f.unlink(missing_ok=True)
+    r = run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-an",
+             "-vf", "scale=160:90,select='gte(scene,0)',metadata=print:file=scene.txt", "-f", "null", "-"], timeout=900, cwd=work)
+    if not r["ok"]:
+        f.unlink(missing_ok=True)
+        if stage is not None:
+            stage.update(status="failed", detail=_short(r["err"]) or "ffmpeg failed")
+        return []
+    if not f.is_file():
+        if stage is not None:
+            stage.update(status="failed", detail="ffmpeg wrote no scene scores")
+        return []
+    out = parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.scene_score")
+    if stage is not None:
+        stage.update(status="ok", samples=len(out))
+    return out
 
 
-def audio_levels(path: Path, exe: str, work: Path, run, max_seconds: int) -> list:
+def audio_levels(path: Path, exe: str, work: Path, run, max_seconds: int, *, stage: dict | None = None) -> list:
     work.mkdir(parents=True, exist_ok=True)
+    f = work / "audio.txt"
+    f.unlink(missing_ok=True)
     af = ("aresample=8000,asetnsamples=n=400:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"
           "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=audio.txt")
-    run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-vn", "-af", af,
-         "-f", "null", "-"], timeout=900, cwd=work)
-    f = work / "audio.txt"
-    return parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.astats.Overall.RMS_level") if f.is_file() else []
+    r = run([exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-vn", "-af", af,
+             "-f", "null", "-"], timeout=900, cwd=work)
+    if not r["ok"]:
+        f.unlink(missing_ok=True)
+        if stage is not None:
+            stage.update(status="failed", detail=_short(r["err"]) or "ffmpeg failed")
+        return []
+    if not f.is_file():
+        if stage is not None:
+            stage.update(status="failed", detail="ffmpeg wrote no audio levels")
+        return []
+    out = parse_frame_meta(f.read_text(encoding="utf-8", errors="replace"), "lavfi.astats.Overall.RMS_level")
+    if stage is not None:
+        stage.update(status="ok", samples=len(out))
+    return out
 
 
-def keyframes(path: Path, exe: str, frames: Path, run, max_seconds: int, duration, width=None, height=None) -> list:
+def keyframes(path: Path, exe: str, frames: Path, run, max_seconds: int, duration, width=None, height=None, *, stage: dict | None = None) -> list:
     """One keyframe at the start, at every scene cut and at least every few seconds. Writes kf_NNNN.jpg
     (640 px wide) and gray.raw (320x180 8-bit, the same frames) for hashing and box detection."""
     frames.mkdir(parents=True, exist_ok=True)
+    for old in frames.glob("kf_*.jpg"):
+        old.unlink(missing_ok=True)
+    (frames / "gray.raw").unlink(missing_ok=True)
     interval = max(2.0, round(min(duration or max_seconds, max_seconds) / MAX_FRAMES, 1))
     sel = f"select='isnan(prev_selected_t)+gt(scene\\,{SCENE_CUT})+gte(t-prev_selected_t\\,{interval})'"
     fc = f"[0:v]{sel},showinfo,split=2[a][b];[a]scale=640:-2[o1];[b]scale={GRAY_W}:{GRAY_H},format=gray[o2]"
     r = run([exe, "-hide_banner", "-nostdin", "-loglevel", "info", "-t", str(max_seconds), "-protocol_whitelist", LOCAL_ONLY, "-i", str(path), "-an",
              "-filter_complex", fc, "-map", "[o1]", "-fps_mode", "vfr", "-frames:v", str(MAX_FRAMES * 2), "-q:v", "4", "kf_%04d.jpg",
              "-map", "[o2]", "-fps_mode", "vfr", "-frames:v", str(MAX_FRAMES * 2), "-f", "rawvideo", "gray.raw"], timeout=900, cwd=frames)
+    if not r["ok"]:
+        for old in frames.glob("kf_*.jpg"):
+            old.unlink(missing_ok=True)
+        (frames / "gray.raw").unlink(missing_ok=True)
+        if stage is not None:
+            stage.update(status="failed", detail=_short(r["err"]) or "ffmpeg failed")
+        return []
     times = [float(m.group(1)) for m in re.finditer(r"Parsed_showinfo.*?pts_time:\s*([-\d.]+)", r["err"])]
     files = sorted(frames.glob("kf_*.jpg"))
     raw = (frames / "gray.raw").read_bytes() if (frames / "gray.raw").is_file() else b""
@@ -285,6 +396,8 @@ def keyframes(path: Path, exe: str, frames: Path, run, max_seconds: int, duratio
         g = raw[i * size:(i + 1) * size]
         out.append({"file": f.name, "t": round(times[i], 3) if i < len(times) else None, "w": jw, "h": jh,
                     "gray": g if len(g) == size else b""})
+    if stage is not None:
+        stage.update(status="ok", frames=len(out))
     return out
 
 
@@ -548,11 +661,15 @@ WORKER = Path(__file__).with_name("fnbf_media_worker.py")
 
 
 def run_worker(mode: str, args: list, out_json: Path, run, timeout: int) -> tuple[dict | None, str]:
+    try:
+        out_json.unlink(missing_ok=True)
+    except OSError:
+        pass
     r = run([sys.executable, "-B", str(WORKER), mode, str(out_json), *map(str, args)], timeout=timeout)
-    if out_json.is_file():
+    if r["ok"] and out_json.is_file():
         try:
             return json.loads(out_json.read_text(encoding="utf-8")), ""
-        except ValueError:
+        except (ValueError, OSError):
             pass
     return None, _short(r["err"]) or "the worker gave no result"
 
@@ -581,13 +698,18 @@ def ocr_stage(res: dict, n_frames: int, budget: int) -> dict:
     (some frames) or 'failed' (all frames) and is named, so a silent empty result is never presented as a finding."""
     frames = res.get("frames") or {}
     failed = res.get("failed") or {}
+    warnings = res.get("warnings") or []
     read = sum(1 for rows in frames.values() if rows)
     missing = max(0, n_frames - len(frames) - len(failed))
     st = {"frames": n_frames, "frames_with_text": read, "budget_seconds": budget, "seconds": res.get("seconds"),
-          "frames_failed": len(failed) + missing, "warnings": (res.get("warnings") or [])[:5]}
+          "frames_failed": len(failed) + missing, "warnings": warnings[:5]}
     if failed or missing:
         st["status"] = "failed"
         st["detail"] = "; ".join(f"{k}: {v}" for k, v in list(failed.items())[:3]) or f"{missing} keyframe(s) were not read"
+    elif read == 0 and warnings:
+        st["status"] = "failed"
+        st["frames_failed"] = n_frames
+        st["detail"] = "engine warning and no text: " + "; ".join(str(w) for w in warnings[:3])
     elif read == 0:
         st["status"] = "no-text"
         st["detail"] = "the engine ran on every keyframe without an error and found no text"
@@ -877,7 +999,7 @@ def provenance(path: Path, tools: dict, run) -> tuple[dict, list, list]:
     info, notices, ai = {}, [], []
     ex = tools.get("exiftool") or {}
     if ex.get("found") and ex.get("path"):
-        r = run([ex["path"], "-j", "-G1", "-a", "-s", str(path)], timeout=120)
+        r = run([ex["path"], "-config", "", "-j", "-G1", "-a", "-s", str(path)], timeout=120)
         try:
             meta = (json.loads(r["out"]) or [{}])[0]
             info["exiftool"] = {k: str(v)[:160] for k, v in meta.items()
@@ -1014,14 +1136,33 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
         return stop(fnbf_fetch.NOT_TEXT, "not a readable audio or video file: " + str(pr.get("error", "no streams")))
     duration = pr.get("duration") or meta.get("duration")
     work = folder / "frames"
-    scores = scene_scores(path, path_of("ffmpeg"), work, run, max_seconds) if pr.get("video") else []
+    stages: dict = {}
+    if pr.get("video"):
+        stages["scene"] = {}
+        scores = scene_scores(path, path_of("ffmpeg"), work, run, max_seconds, stage=stages["scene"])
+        if stages["scene"].get("status") == "failed":
+            notices.append(f"STAGE FAILED: scene-cut detection did not complete ({stages['scene'].get('detail', '')}). Picture cuts are NOT checked.")
+    else:
+        scores = []
     cuts = detect_cuts(scores)
-    levels = audio_levels(path, path_of("ffmpeg"), work, run, max_seconds) if pr.get("audio") else []
+    if pr.get("audio"):
+        stages["audio"] = {}
+        levels = audio_levels(path, path_of("ffmpeg"), work, run, max_seconds, stage=stages["audio"])
+        if stages["audio"].get("status") == "failed":
+            notices.append(f"STAGE FAILED: audio-level analysis did not complete ({stages['audio'].get('detail', '')}). Audio gaps and jumps are NOT checked.")
+    else:
+        levels = []
     aud = audio_events(levels)
-    frames = keyframes(path, path_of("ffmpeg"), work, run, max_seconds, duration,
-                       (pr.get("video") or {}).get("width"), (pr.get("video") or {}).get("height")) if pr.get("video") else []
-    if pr.get("video") and not frames:
-        notices.append("ffmpeg produced no keyframes, so no OCR and no inset detection (see media.processes).")
+    if pr.get("video"):
+        stages["keyframes"] = {}
+        frames = keyframes(path, path_of("ffmpeg"), work, run, max_seconds, duration,
+                           (pr.get("video") or {}).get("width"), (pr.get("video") or {}).get("height"), stage=stages["keyframes"])
+        if stages["keyframes"].get("status") == "failed":
+            notices.append(f"STAGE FAILED: keyframe extraction did not complete ({stages['keyframes'].get('detail', '')}). No OCR and no inset detection.")
+        elif not frames:
+            notices.append("ffmpeg produced no keyframes, so no OCR and no inset detection (see media.processes).")
+    else:
+        frames = []
     for f in frames:
         f["dhash"] = dhash(f["gray"])
     boxes = overlays(frames)
@@ -1034,7 +1175,6 @@ def run_media(*, folder: Path, url: str | None = None, file: str | None = None, 
     if raw.is_file():
         raw.unlink()  # an intermediate file written by this run; the hashes are in the report
     items: list = []
-    stages: dict = {}
     if frames and ocr and have("rapidocr"):
         budget = ocr_budget(len(frames), env_)
         res, why = run_worker("ocr", [work], folder / "ocr.json", run, timeout=budget)

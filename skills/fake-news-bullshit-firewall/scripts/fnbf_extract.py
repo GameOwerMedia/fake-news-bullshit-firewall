@@ -107,6 +107,7 @@ class _Tree(HTMLParser):
         self.title = ""
         self.lang = ""
         self._in = None  # "title" | "ld"
+        self._skipped: dict[str, int] = {}
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v if v is not None else "") for k, v in attrs}
@@ -125,6 +126,7 @@ class _Tree(HTMLParser):
             return
         self.nodes += 1
         if self.nodes > MAX_NODES:
+            self._skipped[tag] = self._skipped.get(tag, 0) + 1
             return   # no node: its text stays with the parent
         if self.depth >= MAX_DEPTH and self.cur.parent is not None:
             self.cur, self.depth = self.cur.parent, self.depth - 1   # flatten: the deepest element is closed implicitly
@@ -140,6 +142,13 @@ class _Tree(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag in VOID:
+            return
+        if self._skipped.get(tag):
+            self._skipped[tag] -= 1
+            if not self._skipped[tag]:
+                del self._skipped[tag]
+            if tag in ("title", "script"):
+                self._in = None
             return
         n, hops = self.cur, 0
         while n is not None and n.tag != tag and hops <= MAX_DEPTH:
@@ -282,13 +291,22 @@ def _walk_ld(obj):
 
 
 def _ld_name(v) -> str:
-    if isinstance(v, str):
-        return _clean(v)
-    if isinstance(v, dict):
-        return _clean(v["name"]) if isinstance(v.get("name"), str) else ""
-    if isinstance(v, list):
-        return ", ".join(x for x in (_ld_name(i) for i in v) if x)
-    return ""
+    out, stack, seen = [], [v], 0
+    while stack and seen < MAX_LD_NODES:
+        cur = stack.pop()
+        seen += 1
+        if isinstance(cur, str):
+            s = _clean(cur)
+            if s:
+                out.append(s)
+        elif isinstance(cur, dict):
+            if isinstance(cur.get("name"), str):
+                s = _clean(cur["name"])
+                if s:
+                    out.append(s)
+        elif isinstance(cur, list):
+            stack.extend(reversed(cur))
+    return ", ".join(out)
 
 
 def _jsonld(blobs: list[str]) -> dict:

@@ -57,6 +57,35 @@ class StageRecord(unittest.TestCase):
         st = M.ocr_stage({"frames": {"a": [{"text": "x"}]}, "failed": {}}, 3, 600)
         self.assertEqual((st["status"], st["frames_failed"]), ("failed", 2))
 
+    def test_warnings_with_no_text_are_a_failed_stage(self):
+        st = M.ocr_stage({"frames": {"kf_0001.jpg": []}, "failed": {}, "warnings": ["ERROR: model failed"]}, 1, 600)
+        self.assertEqual((st["status"], st["frames_failed"]), ("failed", 1))
+        self.assertIn("model failed", st["detail"])
+        self.assertIn("STAGE FAILED", M.ocr_notice(st))
+
+    def test_run_worker_clears_stale_output_and_ignores_nonzero_exit(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "ocr.json"
+            out.write_text('{"frames": {"kf_0001.jpg": []}, "failed": {}}', encoding="utf-8")
+            existed_during_run = []
+
+            def fail_run(argv, timeout=60):
+                existed_during_run.append(out.is_file())
+                return {"ok": False, "code": 1, "out": "", "err": "timeout after 60s"}
+
+            res, err = M.run_worker("ocr", [td], out, fail_run, timeout=60)
+            self.assertEqual(existed_during_run, [False])
+            self.assertIsNone(res)
+            self.assertIn("timeout", err)
+
+            def fail_after_writing(argv, timeout=60):
+                out.write_text('{"frames": {"kf_0001.jpg": []}, "failed": {}}', encoding="utf-8")
+                return {"ok": False, "code": 3, "out": "", "err": "worker crashed"}
+
+            res2, err2 = M.run_worker("ocr", [td], out, fail_after_writing, timeout=60)
+            self.assertIsNone(res2)
+            self.assertIn("crashed", err2)
+
 
 FAKE_RAPIDOCR = textwrap.dedent('''
     import logging
@@ -101,6 +130,35 @@ class WorkerReportsEveryFailure(unittest.TestCase):
             self.assertEqual(res["frames"]["kf_0004.jpg"], [])      # a clean empty frame stays empty and is not a failure
             st = M.ocr_stage(res, 4, 600)
             self.assertEqual((st["status"], st["frames_failed"], st["frames_with_text"]), ("failed", 2, 1))
+
+    def test_startup_warning_with_empty_frames_is_reported_as_failed(self):
+        fake = textwrap.dedent('''
+            import logging
+            class _R:
+                boxes, txts, scores = [], [], []
+            class RapidOCR:
+                def __init__(self):
+                    logging.getLogger("RapidOCR").error("model failed to load")
+                def __call__(self, path):
+                    return _R()
+        ''')
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            pkg = td / "fake" / "rapidocr"
+            pkg.mkdir(parents=True)
+            (pkg / "__init__.py").write_text(fake, encoding="utf-8")
+            frames = td / "frames"
+            frames.mkdir()
+            (frames / "kf_0001.jpg").write_bytes(b"\xff\xd8\xff")
+            out = td / "o.json"
+            env = dict(os.environ, PYTHONPATH=str(td / "fake"), PYTHONDONTWRITEBYTECODE="1")
+            p = subprocess.run([sys.executable, "-B", str(SCRIPTS / "fnbf_media_worker.py"), "ocr", str(out), str(frames)],
+                               env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            res = json.loads(out.read_text(encoding="utf-8"))
+            self.assertIn("kf_0001.jpg", res["failed"])
+            st = M.ocr_stage(res, 1, 600)
+            self.assertEqual((st["status"], st["frames_failed"]), ("failed", 1))
 
 
 @unittest.skipUnless(FFMPEG_READY, "needs the fixture, ffmpeg and ffprobe")

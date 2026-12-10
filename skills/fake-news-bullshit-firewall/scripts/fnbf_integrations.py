@@ -138,6 +138,10 @@ def _is_file(p) -> bool:
         return False
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def detect(tool, cfg=None, env=None, which=shutil.which, find_spec=importlib.util.find_spec) -> dict:
     """Is this tool present at an explicit place? Never runs it."""
     env = os.environ if env is None else env
@@ -159,9 +163,13 @@ def detect(tool, cfg=None, env=None, which=shutil.which, find_spec=importlib.uti
         candidates.append((cfg["tools"][tool["name"]], "config"))
     root, _src = osint_root(cfg, env)
     if root is not None and tool["rel"]:
-        candidates.append((str(Path(root).joinpath(*tool["rel"])), "osint-root"))
         if tool["rel"][-1].endswith(".cmd"):   # the launcher is a plain executable outside Windows
-            candidates.append((str(Path(root).joinpath(*tool["rel"][:-1], tool["rel"][-1][:-4])), "osint-root"))
+            plain = str(Path(root).joinpath(*tool["rel"][:-1], tool["rel"][-1][:-4]))
+            cmd = str(Path(root).joinpath(*tool["rel"]))
+            for cand in ((cmd, plain) if _is_windows() else (plain, cmd)):
+                candidates.append((cand, "osint-root"))
+        else:
+            candidates.append((str(Path(root).joinpath(*tool["rel"])), "osint-root"))
     for value, via in candidates:
         if _is_file(value):
             out.update(found=True, path=str(value), via=via)

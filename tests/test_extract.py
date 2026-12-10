@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import fixtures as X
 import fnbf_extract as E
@@ -67,6 +68,25 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("Zażółć gęślą jaźń", decode_body(raw, "text/html"))
         raw2 = "Zażółć".encode("iso-8859-2")
         self.assertEqual(decode_body(raw2, "text/html; charset=iso-8859-2"), "Zażółć")
+
+    def test_deeply_nested_jsonld_author_does_not_recurse(self):
+        depth = 600
+        ld = '{"@type":"NewsArticle","headline":"Nested","author":' + ("[" * depth) + '{"name":"Jane Roe"}' + ("]" * depth) + "}"
+        html = f'<html><head><script type="application/ld+json">{ld}</script></head><body><p>Some text here.</p></body></html>'
+        p = E.extract(html)
+        self.assertEqual(p["author"], "Jane Roe")
+
+    def test_end_tags_past_max_nodes_do_not_close_ancestors(self):
+        filler = "<span></span>" * 15
+        html = (
+            "<html><body><article><p>Real article paragraph with enough words to score well here.</p></article>"
+            "<div style='display:none'>" + filler + "<div></div>"
+            "<p>Hidden text that must remain inside the dropped container and never leak out.</p>"
+            "</div></body></html>"
+        )
+        with mock.patch.object(E, "MAX_NODES", 20):
+            p = E.extract(html)
+        self.assertNotIn("Hidden text", p["text"])
 
 
 if __name__ == "__main__":

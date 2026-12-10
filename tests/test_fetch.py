@@ -108,12 +108,18 @@ class FetchTests(unittest.TestCase):
             h.redirect_request(req, None, 302, "Found", {}, "http://127.0.0.1:8080/admin")
         with self.assertRaises(urllib.error.URLError):
             h.redirect_request(req, None, 302, "Found", {}, "file:///etc/passwd")
+        with self.assertRaises(urllib.error.URLError) as cm:
+            h.redirect_request(req, None, 302, "Found", {}, "http://news.example.com/a")
+        self.assertIsNotNone(F.fnbf_netguard.refusal_of(cm.exception))
+        self.assertIsNotNone(h.redirect_request(urllib.request.Request("http://news.example.com/a"), None, 301, "Moved", {}, "https://news.example.com/a"))
         self.assertEqual(h.max_redirections, F.MAX_REDIRECTS)
 
     def test_gzip_is_decoded_and_bounded(self):
         body, trunc = F._gunzip(gzip.compress(b"a" * 5000), "gzip", 1000)
         self.assertEqual((len(body), trunc), (1000, True))
         self.assertEqual(F._gunzip(b"plain", "identity", 10), (b"plain", False))
+        with self.assertRaises(F.FetchError):
+            F._gunzip(b"not-valid-gzip", "gzip", 1000)
 
     def test_snapshot_urls(self):
         self.assertEqual(F.snapshot_raw_url("http://web.archive.org/web/20260301120000/https://news.example.com/a"),
