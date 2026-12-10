@@ -203,12 +203,12 @@ def atomic_write(path: Path, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        for attempt in range(10):
+        for attempt in range(300):         # Windows refuses to replace a file another thread has open for reading, for as long as it reads
             try:
                 os.replace(tmp, path)
                 break
             except PermissionError:
-                if os.name != "nt" or attempt == 9:
+                if os.name != "nt" or attempt == 299:
                     raise
                 time.sleep(0.01)
     except BaseException:
