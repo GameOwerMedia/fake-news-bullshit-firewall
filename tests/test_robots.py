@@ -73,6 +73,25 @@ class RobotsTests(unittest.TestCase):
             out = fnbf_check.run_check(url=URL, home=Path(d), http_get=net, ignore_robots=True)
             self.assertEqual(out["status"], F.OK)
 
+    def test_check_report_when_robots_cannot_be_read_does_not_say_the_site_disallows(self):
+        import tempfile
+        from pathlib import Path
+        import fnbf_check
+        import fnbf_render
+        import fnbf_schema
+        with tempfile.TemporaryDirectory() as d:
+            net = X.FakeNet({ROBOTS: robots("oops", status=503), URL: PAGE})
+            out = fnbf_check.run_check(url=URL, home=Path(d), http_get=net)
+            self.assertEqual((out["status"], out["exit"], out["claims"]), (F.ROBOTS_UNCHECKED, 5, 0))
+            self.assertEqual(net.calls, [ROBOTS], "the page itself was not requested")
+            self.assertIn("could not be read", out["hint"])
+            self.assertNotIn("disallows", out["hint"])
+            self.assertEqual(fnbf_schema.validate(out["report"]), [])
+            text = fnbf_render.render(out["report"]) if hasattr(fnbf_render, "render") else str(out["report"])
+            self.assertIn("ROBOTS_UNCHECKED", text)
+            self.assertIn("could not be checked", text)
+            self.assertNotIn("disallows", text)
+
 
 if __name__ == "__main__":
     unittest.main()
