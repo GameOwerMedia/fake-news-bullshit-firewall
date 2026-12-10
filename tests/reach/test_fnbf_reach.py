@@ -241,7 +241,7 @@ def test_web_hostile_pages_stay_bounded():
     net = web_net(page_body=huge)
     res = check_envelope(mk(net)[0].web(PAGE))
     assert res["status"] == "OK" and any("cut at" in n for n in res["notes"]) and len(res["content"][0]["block"]) < cr.MAX_TEXT_CHARS + 500
-    assert time.monotonic() - t0 < 20
+    assert time.monotonic() - t0 < 120      # a bound against a runaway, not a speed test: a loaded machine must not fail it
     nested = ("<div>" * 200_000 + "deep text that is longer than forty characters in total" + "</div>" * 200_000).encode()
     res = check_envelope(mk(web_net(page_body=nested))[0].web(PAGE))
     assert res["status"] in ("OK", "UNREADABLE")

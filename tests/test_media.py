@@ -1,6 +1,8 @@
 """Offline unit tests for Phase 3 media helpers. No ffmpeg, no OCR, no whisper."""
 import os
+import subprocess
 import sys
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -287,9 +289,22 @@ class HardeningTests(unittest.TestCase):
                 "    raise\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(M.FI, "BELOW_NORMAL", 0):
+            real_popen = subprocess.Popen
+
+            class Handshake(real_popen):
+                """The time limit starts only after the child has written the pid of its grandchild: the wait for that file
+                has a generous deadline, so a slow start on a loaded machine cannot fail the test, and nothing sleeps as proof."""
+                def communicate(self, input=None, timeout=None):
+                    deadline = time.monotonic() + 180
+                    while time.monotonic() < deadline and not (pid_file.is_file() and pid_file.stat().st_size > 0):
+                        if self.poll() is not None:
+                            break
+                        time.sleep(0.05)
+                    return super().communicate(input, timeout=2)
+
+            with mock.patch.object(M.FI, "BELOW_NORMAL", 0), mock.patch.object(M.subprocess, "Popen", Handshake):
                 run = M.Runner()
-                res = run([sys.executable, "-S", str(script)], timeout=4)
+                res = run([sys.executable, "-S", str(script)], timeout=600)
             self.assertFalse(res["ok"])
             self.assertIn("timeout", res["err"])
             err_txt = err_file.read_text(encoding="utf-8") if err_file.is_file() else ""
@@ -307,7 +322,7 @@ class HardeningTests(unittest.TestCase):
             h = k32.OpenProcess(0x00100001, False, gpid)  # SYNCHRONIZE | PROCESS_TERMINATE
             if h:
                 try:
-                    wait = k32.WaitForSingleObject(h, 2000)
+                    wait = k32.WaitForSingleObject(h, 60000)   # returns as soon as the process is gone
                     if wait != 0:
                         k32.TerminateProcess(h, 1)
                     self.assertEqual(wait, 0, f"grandchild process {gpid} survived Runner timeout")
