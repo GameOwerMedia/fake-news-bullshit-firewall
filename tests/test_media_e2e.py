@@ -32,16 +32,17 @@ class SyntheticFixtureE2E(unittest.TestCase):
         cls.out = M.run_media(folder=Path(cls.td.name), file=str(FIXTURE), transcribe=False, tools=tools)
         cls.rep = cls.out["report"]
         cls.hints = cls.out["media"]["hints"]
+        cls.notices = cls.out["media"]["notices"]   # shown when an assertion fails, so a worker problem is visible in the log
 
     @classmethod
     def tearDownClass(cls):
         cls.td.cleanup()
 
     def test_report_is_valid(self):
-        self.assertEqual(self.out["status"], "OK")
+        self.assertEqual(self.out["status"], "OK", self.notices)
         self.assertEqual(S.validate(self.rep), [])
         self.assertEqual(self.rep["subject"]["type"], "video")
-        self.assertIn("SHORTER_VERSION_OF_EARLIER_WORDS", R.render_markdown(self.rep))
+        self.assertIn("SHORTER_VERSION_OF_EARLIER_WORDS", R.render_markdown(self.rep), self.notices)
 
     def test_both_versions_are_quote_claims(self):
         quotes = {c["quote"]: c for c in self.rep["claims"] if c["claim_type"] == "QUOTE"}
