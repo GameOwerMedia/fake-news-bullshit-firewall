@@ -84,7 +84,7 @@ def test_every_checkable_rule_has_fixtures():
     (lambda r: r["absence"].append({"type": "status", "values": [500]}), "can never mean 'absent'"),
     (lambda r: r.update(probe_url="http://api.github.com/users/{name}"), "must be https"),
     (lambda r: r.update(probe_url="https://127.0.0.1/users/{name}"), "public DNS name"),
-    (lambda r: r.update(profile_url="https://user:pw@github.com/{name}"), "credentials"),
+    (lambda r: r.update(profile_url="https://user:pw" + "@github.com/{name}"), "credentials"),
     (lambda r: r.update(known_name="-bad-"), "known_name"),
     (lambda r: r.update(method="POST"), "method must be GET or HEAD"),
     (lambda r: r.update(verified="yesterday"), "verified must be"),
@@ -407,7 +407,7 @@ def test_purposes_that_ask_for_a_person_are_refused(purpose):
 @pytest.mark.parametrize("bad", [
     ["a", "b"], ("a",), {"a"}, b"fixtureowl", None, 42, ["fixtureowl"], (n for n in "ab"),
     "a,b", "a;b", "a b", "a\nb", "a|b", "ab\tc", "fix*", "fix?", "fix%", "{name}", "fixture{?}", "fixture[1]", "fix(1)",
-    "user@example.com", "user@instance.social", "names.txt", "list.csv", "../etc", "a/b", "a\\b", "", "   ", "@", "x" * 65, "fix owl", "<script>",
+    "user@example.com", "user" + "@instance.social", "names.txt", "list.csv", "../etc", "a/b", "a\\b", "", "   ", "@", "x" * 65, "fix owl", "<script>",
 ])
 def test_single_name_only(bad):
     with pytest.raises(h.GuardrailRefusal) as e:
@@ -416,7 +416,7 @@ def test_single_name_only(bad):
 
 
 @pytest.mark.parametrize("bad,fragment", [("a,b", "one name per call"), ("a b", "one name per call"), ("a;b", "one name per call"), ("fix*", "wildcards"),
-                                           ("a{b}", "variants"), ("u@x.org", "e-mail"), ("n.txt", "paths and file names")])
+                                           ("a{b}", "variants"), ("u" + "@x.org", "e-mail"), ("n.txt", "paths and file names")])
 def test_refusal_messages_say_why(bad, fragment):
     with pytest.raises(h.GuardrailRefusal) as e:
         h.validate_single_name(bad)

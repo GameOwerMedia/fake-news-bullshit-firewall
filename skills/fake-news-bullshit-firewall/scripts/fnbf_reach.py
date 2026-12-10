@@ -1086,7 +1086,7 @@ class Reach:
         t = (target or "").strip().lstrip("@")
         m = re.match(r"^([A-Za-z0-9_]{1,40})@([A-Za-z0-9.-]{4,253})$", t)
         if not m or not self._HOST.match(m.group(2).lower()):
-            run.fail(BAD_INPUT, "expected user@instance, for example alice@example.social")
+            run.fail(BAD_INPUT, "expected user@instance, for example alice@social.example.org")
             return None
         return m.group(1), m.group(2).lower()
 

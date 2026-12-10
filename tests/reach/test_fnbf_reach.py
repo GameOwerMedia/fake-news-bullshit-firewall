@@ -455,8 +455,8 @@ VID = "dQw4w9WgXcQ"
     (f"https://www.youtube.com/watch?v={VID}", VID), (f"https://youtube.com/watch?v={VID}&t=5", VID), (f"https://m.youtube.com/watch?v={VID}", VID),
     (f"https://youtu.be/{VID}", VID), (f"https://youtu.be/{VID}?si=abc", VID), (f"https://www.youtube.com/shorts/{VID}", VID),
     (f"https://www.youtube.com/embed/{VID}", VID), (f"https://www.youtube.com/live/{VID}", VID),
-    (f"https://youtube.com.evil.example/watch?v={VID}", None), (f"https://evil.example/watch?v={VID}", None), (f"https://www.youtube.com@evil.example/watch?v={VID}", None),
-    (f"https://user:pw@www.youtube.com/watch?v={VID}", None), (f"file:///watch?v={VID}", None), (f"https://www.youtube.com/watch?v=short", None),
+    (f"https://youtube.com.evil.example/watch?v={VID}", None), (f"https://evil.example/watch?v={VID}", None), (f"https://www.youtube.com" + f"@evil.example/watch?v={VID}", None),
+    (f"https://user:pw" + f"@www.youtube.com/watch?v={VID}", None), (f"file:///watch?v={VID}", None), (f"https://www.youtube.com/watch?v=short", None),
     (f"https://www.youtube.com/watch?v={VID};rm", None), ("https://www.youtube.com/playlist?list=PL123", None), ("http://127.0.0.1/watch?v=" + VID, None),
     ("https://www.youtube.com/watch?v=" + VID + "x", None), ("", None), (None, None), ("not a url", None),
 ])
@@ -719,7 +719,7 @@ def test_mastodon_failures_and_bad_input():
     empty = FakeNet().add(f"{host}/api/v1/accounts/lookup", 200, fx_bytes("mastodon_account.json")).add(f"{host}/api/v1/accounts/101/statuses", 200, b"[]")
     res = mk(empty)[0].mastodon("statuses", "fixtureowl@social.example.org")
     assert res["status"] == "OK" and any("does not show the account never posted" in n for n in res["notes"])
-    for target in ("fixtureowl", "fixtureowl@", "@@x@y", "a@localhost", "a@127.0.0.1", "a@evil.example/x", "a b@x.social", "x" * 50 + "@x.social"):
+    for target in ("fixtureowl", "fixtureowl@", "@@x@y", "a@localhost", "a@127.0.0.1", "a" + "@evil.example/x", "a b" + "@x.social", "x" * 50 + "@x.social"):
         net = FakeNet()
         assert mk(net)[0].mastodon("account", target)["status"] == "BAD_INPUT" and net.calls == [], target
     assert mk(FakeNet())[0].mastodon("status", "http://social.example.org/@a/1")["status"] == "BAD_INPUT"

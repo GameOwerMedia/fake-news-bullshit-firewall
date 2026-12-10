@@ -26,12 +26,19 @@ jobs:
       run:
         shell: bash   # one shell on every OS; GitHub runs it with -e, so the first failing command fails the step
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Test
+      - name: Test (unittest: the engine, the research engine and gate, the wiring)
         run: python -m unittest discover -s tests
+      - name: Test (pytest: the account check and the readers, tests/reach)
+        # The same tests also run inside the unittest suite (tests/test_reach_pytest.py); this step shows their own count.
+        run: |
+          python -m pip install "pytest>=8"
+          python -m pytest -q -p no:cacheprovider tests/reach
+      - name: Catch rate of the gate on the stored fixtures
+        run: python tests/catch_rate.py
       - name: Smoke run (offline)
         run: |
           set -euo pipefail
@@ -39,6 +46,10 @@ jobs:
           python skills/fake-news-bullshit-firewall/scripts/fnbf.py doctor
           python skills/fake-news-bullshit-firewall/scripts/fnbf.py validate examples/sample-report.json
           python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py selftest
+          python skills/fake-news-bullshit-firewall/scripts/fnbf.py research --help
+          python skills/fake-news-bullshit-firewall/scripts/fnbf.py gate --help
+          python skills/fake-news-bullshit-firewall/scripts/fnbf.py handle sites --format text
+          python skills/fake-news-bullshit-firewall/scripts/fnbf.py read sources
           python examples/demo.py --check
       - name: Installer dry run and package install
         run: |
@@ -57,8 +68,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35   # OCR of the keyframes is slow on a shared two-core runner
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
       - name: Install ffmpeg, the MCP SDK and OCR
