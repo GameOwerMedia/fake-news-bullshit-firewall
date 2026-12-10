@@ -32,6 +32,7 @@ jobs:
           python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py selftest
           python examples/demo.py --check
       - name: Installer dry run and package install
+        shell: bash
         run: |
           python skills/fake-news-bullshit-firewall/scripts/fnbf_install.py --agents all --cli skip --dry-run
           python -m pip install .
