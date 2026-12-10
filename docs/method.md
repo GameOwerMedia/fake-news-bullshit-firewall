@@ -6,8 +6,8 @@ Fact-checking fails in predictable ways: whole articles get one verdict although
 called false; one tweet repeated by ten outlets passes for consensus; a real quote loses its context; an old photo
 gets a new caption; a detector score is read as proof. FNBF is a procedure for an AI agent that counters each of these:
 atomic claims, an explicit type, primary-source research, named provenance checks, an origin count, a verdict that is
-separate from a confidence, and a report whose every statement links to its evidence. The skeleton in this release
-implements the mechanical parts offline (claim candidates, schema and rule validation, origin clustering, quote
+separate from a confidence, and a report whose every statement links to its evidence. The scripts in this repository
+implement the mechanical parts offline (claim candidates, schema and rule validation, origin clustering, quote
 and number checks, BULLSHIT LEVEL, rendering) and specifies the judgement parts for the agent.
 
 ## Pipeline
@@ -62,6 +62,6 @@ Run: `python -m unittest discover -s tests` or `python -m pytest`; regenerate th
 - Verification Handbook (European Journalism Centre): https://verificationhandbook.com/
 - Wardle and Derakhshan, "Information Disorder" (Council of Europe, 2017), for the vocabulary of mis-, dis- and malinformation.
 - Sibling projects: AI Influencer Bullshit Firewall (https://github.com/GameOwerMedia/ai-influencer-bullshit-firewall) and the
-  Social Media Bullshit Firewall.
+  Social Media Bullshit Firewall (https://github.com/GameOwerMedia/social-media-bullshit-firewall).
 - hyperresearch (https://github.com/jordan-gibbs/hyperresearch, MIT): the ideas "syndicated copies count as one source"
   and "the source must support the sentence", via the sibling's implementation.

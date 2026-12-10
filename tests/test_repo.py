@@ -8,14 +8,15 @@ from helpers import ROOT, SCRIPTS
 import fnbf
 
 SKILL = ROOT / "skills" / "fake-news-bullshit-firewall" / "SKILL.md"
-TEXT_SUFFIX = {".md", ".py", ".json", ".yml", ".yaml", ".cff", ".toml", ".txt"}
+TEXT_SUFFIX = {".md", ".py", ".json", ".yml", ".yaml", ".cff", ".toml", ".txt", ".sh", ".ps1", ".mdc", ".cfg"}
+TEXT_NAMES = ("LICENSE", "NOTICE", ".gitignore", ".gitattributes")
 
 
 def text_files():
     for p in ROOT.rglob("*"):
         if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts \
                 and not ({"build", "dist"} & set(p.parts)) and not any(part.endswith(".egg-info") for part in p.parts) \
-                and (p.suffix in TEXT_SUFFIX or p.name in ("LICENSE", ".gitignore")):
+                and (p.suffix in TEXT_SUFFIX or p.name in TEXT_NAMES):
             yield p
 
 
@@ -138,6 +139,29 @@ class HygieneTests(unittest.TestCase):
             if p.name == "test_repo.py":
                 continue
             self.assertIsNone(pat.search(p.read_text(encoding="utf-8", errors="replace")), p)
+
+
+class PublicWordingTests(unittest.TestCase):
+    """A neutral public voice: no author-internal vocabulary, no private tool names, no real people in fixtures.
+    The words are built from pieces so that this file does not trip its own check."""
+    INTERNAL = (r"\bswa" + "rm", r"ffmpeg-" + "skill", r"audio" + "split", r"\bthe ow" + "ner\b", r"\bow" + "ner's")
+    REAL_PEOPLE = ("Tu" + "sk", "Zelen" + "sk", "Pu" + "tin", "Tru" + "mp", "Bi" + "den", "Mac" + "ron", "Nawro" + "cki")
+
+    def test_no_internal_vocabulary_in_the_repository(self):
+        for p in text_files():
+            if p.name in ("LICENSE", "test_repo.py"):
+                continue
+            src = p.read_text(encoding="utf-8", errors="replace")
+            for pat in self.INTERNAL:
+                self.assertIsNone(re.search(pat, src, re.I), f"{p.relative_to(ROOT)} matches {pat!r}")
+
+    def test_no_real_politicians_in_fixtures_or_examples(self):
+        for p in text_files():
+            if p.name in ("LICENSE", "test_repo.py"):
+                continue
+            src = p.read_text(encoding="utf-8", errors="replace")
+            for name in self.REAL_PEOPLE:
+                self.assertNotIn(name, src, f"{p.relative_to(ROOT)} names a real person ({name[:2]}...)")
 
 
 if __name__ == "__main__":

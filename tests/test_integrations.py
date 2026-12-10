@@ -80,6 +80,14 @@ class ConfigTests(unittest.TestCase):
 
 
 class DetectTests(unittest.TestCase):
+    def test_osint_root_launcher_without_the_windows_suffix(self):
+        d, p = tmp()
+        with d:
+            touch(p / "maigret" / "maigret")   # a plain executable launcher, as on Linux and macOS
+            r = fi.detect(tool("maigret"), {}, {"FNBF_OSINT_ROOT": str(p)}, which=NO_PATH)
+            self.assertTrue(r["found"])
+            self.assertEqual(r["via"], "osint-root")
+
     def test_found_in_osint_root(self):
         d, p = tmp()
         with d:
@@ -176,7 +184,7 @@ class SkillTests(unittest.TestCase):
             self.assertTrue(by["pdf"]["found"])
             self.assertEqual(by["pdf"]["description"], "Work with PDF files")
             self.assertNotIn("secret", json.dumps(rows))
-            self.assertFalse(by["ffmpeg-skill"]["found"])
+            self.assertEqual(set(by), {h["skill"] for h in fi.SKILL_HANDOFFS} | {"mine"})   # only public skills; plain ffmpeg is in docs/media.md
             self.assertIn("mine", by)
             self.assertNotIn("../evil", by)
 
@@ -315,7 +323,10 @@ class DocsAndCliTests(unittest.TestCase):
             for word in ("maigret", "OsintHunter", "opt-in", "private person"):
                 self.assertIn(word, text)
         self.assertIn("FNBF_OSINT_ROOT", integ)
-        self.assertIn("never for the swarm", integ + ethics)
+        for text in (integ, ethics):
+            self.assertIn("never in batch, never scheduled, no automated fan-out", text.lower())
+            self.assertNotIn("swa" + "rm", text.lower())
+            self.assertNotIn("the ow" + "ner", text.lower())
         self.assertIn("Phase 3", integ)
 
     def test_every_registered_tool_and_skill_is_documented(self):

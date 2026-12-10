@@ -32,8 +32,8 @@ and neither is modified.
 
 ## Social Media Bullshit Firewall (SMBF)
 
-No SMBF file was available to read when this skeleton was built (no local SMBF repository was found). Nothing was taken from
-SMBF. When something is, it will be listed here with its source path.
+SMBF (https://github.com/GameOwerMedia/social-media-bullshit-firewall) is a separate project by the same author. No SMBF code is included in FNBF.
+If something is ever taken from it, it will be listed here with its source path.
 
 ## Licence of this repository
 

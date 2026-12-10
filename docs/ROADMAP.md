@@ -1,13 +1,12 @@
 # Roadmap
 
-Release 0.1 is a skeleton: the skill, the schema, the offline tools and the rules. Phases below are in build order.
-Each phase ends with tests that run offline and a note in CHANGELOG.md. Nothing here is published; see
-docs/ethics-and-limits.md for the limits that every phase keeps.
+Phases are in build order; phases 0 to 4 are built in release 0.3.0 (see CHANGELOG.md). Each phase ends with tests that run
+offline and a note in CHANGELOG.md. See docs/ethics-and-limits.md for the limits that every phase keeps.
 
-## Phase 0: skeleton (this release)
+## Phase 0: skeleton (built)
 SKILL.md workflow and hard rules; report schema and validator; verdict scale with confidence rules; BULLSHIT LEVEL;
 markdown renderer (en, pl); claim candidates; origin clustering, citation and quote checks (adapted from the sibling,
-see NOTICE); stdio MCP tool stubs; sample report; tests.
+see NOTICE); stdio MCP tools; sample report; tests.
 
 ## Phase 1: link ingestion with fallbacks (text only: built, see docs/check-pipeline.md)
 `fnbf.py check <url>`: public HTTP fetch, readable-text extraction, metadata (author, dates, canonical URL), language
@@ -39,5 +38,4 @@ agreement and confidence calibration. Only measured numbers go into the README.
 
 ## Phase 6: packaging
 `claude plugin validate .`, CI on three operating systems, completed MCP tools, Polish documentation, a short demo with neutral
-data, privacy and secret scans, README with architecture diagram. Going online is a separate step that needs the
-owner's explicit approval.
+data, privacy and secret scans, README with architecture diagram. Publishing a release is a separate step.

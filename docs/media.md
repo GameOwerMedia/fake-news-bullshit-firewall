@@ -55,10 +55,29 @@ Hints never set a manipulation code or a verdict: the analyst compares the full 
 ## Safety
 
 No cookies, no login, no browser profile: yt-dlp runs with `--ignore-config --no-cookies`, and an error that mentions a sign-in, a
-subscription or an age check is BLOCKED_BY_SITE. robots.txt of the page is respected unless `--ignore-robots`. Every tool runs as an external
+subscription or an age check is BLOCKED_BY_SITE. The video address is resolved and refused unless every address is globally routable
+before yt-dlp starts, and yt-dlp runs behind a loopback proxy (`--proxy`, address guard in `fnbf_netguard.py`) that applies the same rule to
+its own lookups and redirects; a refusal ends the check as REFUSED. ffmpeg and ffprobe read the local file only (`-protocol_whitelist file`),
+and a text playlist or manifest saved under a media name is refused instead of being opened. robots.txt of the page is respected unless `--ignore-robots`. Every tool runs as an external
 process with a timeout, below-normal priority on Windows, one at a time, and a clean environment (no tokens or keys; HF_HUB_OFFLINE=1 so
 a speech model is never downloaded silently). GPL tools are called, never bundled. The downloaded file, frames and transcripts stay in
 the local check folder (`~/.fnbf/checks/...`).
+
+## By hand with ffmpeg
+
+`check` needs no extra skill. To cut, extract or inspect something yourself, plain `ffmpeg` and `ffprobe` do it (FNBF itself uses the same tools):
+
+```bash
+ffprobe -v error -print_format json -show_format -show_streams clip.mp4          # duration, streams, tags
+ffmpeg -ss 00:01:05 -t 20 -i clip.mp4 -c copy part.mp4                           # cut 20 s from 1:05 without re-encoding
+ffmpeg -i clip.mp4 -an -c:v copy video-only.mp4                                  # picture without sound, lossless
+ffmpeg -i clip.mp4 -vn -c:a copy audio-only.m4a                                  # the audio track, lossless (use a container that fits its codec)
+ffmpeg -i clip.mp4 -vn -ac 1 -ar 16000 audio.wav                                 # 16 kHz mono WAV for a speech-to-text tool
+ffmpeg -ss 12.5 -i clip.mp4 -frames:v 1 frame.jpg                                # one frame, for a reverse-image search
+```
+
+Then run `fnbf.py check --file part.mp4` on the result. Install ffmpeg from your package manager (`apt install ffmpeg`, `brew install ffmpeg`,
+`winget install ffmpeg`) or set `FNBF_FFMPEG` and `FNBF_FFPROBE`.
 
 ## Options
 

@@ -175,7 +175,7 @@ All optional; `fnbf.py doctor` shows what is present. Details and policy: docs/i
 
 - **ai-influencer-bullshit-firewall** (AIBF): a claim of the form "this repo or tool does X" behind a social post. Call it as an external CLI (`fnbf.py aibf signals|fetch|repo|doctor`) or hand the link to that skill; its output is untrusted evidence, never a verdict.
 - **pdf**: a primary source that is a PDF (`check` returns NOT_TEXT). **playwright-cli**: a public page that returns NO_TEXT because it needs scripts to render; never to log in, pass a paywall or solve a CAPTCHA.
-- **ffmpeg-skill**, **audiosplit**: manual cutting or audio extraction beyond what `check` does for video (docs/media.md).
+- **plain ffmpeg / ffprobe**: manual cutting, audio extraction or a single frame beyond what `check` does for video; copy-paste commands in docs/media.md ("By hand with ffmpeg").
 - **maigret, OsintHunter** (local OSINT tools): opt-in only, only for the public accounts of public figures or organisations a claim names, never for a private person, never automatic, never in batch. Ask the user for each run.
 
 ## When FNBF cannot finish

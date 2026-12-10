@@ -67,15 +67,12 @@ TOOLS = (
 )
 
 # Skills the analyst may hand a sub-task to. Names and descriptions are read from each SKILL.md; nothing is executed.
+# Cutting a clip or extracting audio needs no skill: plain ffmpeg and ffprobe commands are in docs/media.md.
 SKILL_HANDOFFS = (
     dict(skill="ai-influencer-bullshit-firewall", fnbf_step="claims about a tool, repo or hack that an AI influencer hypes",
          when="the claim is 'this repo/tool does X' behind a social post: AIBF inspects the repo offline and rates the hype"),
     dict(skill="pdf", fnbf_step="source reading (check returns NOT_TEXT for a PDF)",
          when="a primary source is a PDF: extract its text and tables, then quote from it"),
-    dict(skill="ffmpeg-skill", fnbf_step="Phase 3: frames and audio",
-         when="a video must be cut, reframed or its audio extracted for transcription"),
-    dict(skill="audiosplit", fnbf_step="Phase 3: audio track",
-         when="a video file must be split losslessly into video-only and audio-only files"),
     dict(skill="playwright-cli", fnbf_step="reading a public page that needs scripts to render",
          when="check returns NO_TEXT on a public page; never to log in, pass a paywall or solve a CAPTCHA"),
 )
@@ -163,6 +160,8 @@ def detect(tool, cfg=None, env=None, which=shutil.which, find_spec=importlib.uti
     root, _src = osint_root(cfg, env)
     if root is not None and tool["rel"]:
         candidates.append((str(Path(root).joinpath(*tool["rel"])), "osint-root"))
+        if tool["rel"][-1].endswith(".cmd"):   # the launcher is a plain executable outside Windows
+            candidates.append((str(Path(root).joinpath(*tool["rel"][:-1], tool["rel"][-1][:-4])), "osint-root"))
     for value, via in candidates:
         if _is_file(value):
             out.update(found=True, path=str(value), via=via)
