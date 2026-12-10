@@ -167,6 +167,16 @@ class StrictSwitchSurface(unittest.TestCase):
             self.assertIn("require a citation or a tag on every declarative sentence", text)
             self.assertIn("the header counts it as not checked", text)
 
+    def test_the_skill_workflow_runs_the_gate_with_the_switch(self):
+        from helpers import ROOT
+        skill = (ROOT / "skills" / "fake-news-bullshit-firewall" / "SKILL.md").read_text(encoding="utf-8")
+        gate_steps = [ln for ln in skill.splitlines() if "gate check" in ln and "--report-json" in ln]
+        self.assertTrue(gate_steps)
+        for ln in gate_steps:
+            self.assertIn("--strict-untagged", ln)
+        self.assertIn("[opinion]", skill)
+        self.assertIn("[summary]", skill)
+
     def test_the_evidence_items_help_says_it_is_a_path(self):
         import fnbf_research
         buf = io.StringIO()
