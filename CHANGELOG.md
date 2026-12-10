@@ -22,8 +22,8 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ### Changed
 - One address rule: the research and reader modules fetch through `fnbf_netfetch`, a thin adapter over `fnbf_netguard`. The guard now also refuses every port
   except 80 and 443; the reference fetchers it replaces were looser (ports 8080 and 8443; some mapped and NAT64 forms judged by their embedded IPv4).
-- `research fetch` reads robots.txt of the host first, with the policy of `check` (the token `FNBF`, else `*`; 4xx no rules; 5xx or no answer leaves the
-  decision to the page fetch and the result says so; a guard refusal refuses the fetch). `--ignore-robots` is the same explicit opt-in, command line only.
+- `research fetch` reads robots.txt of the host first, with the policy of `check` (the token `FNBF`, else `*`; 4xx no rules; 5xx or no answer: the page is not
+  fetched and the result says "could not check robots.txt, assumed disallowed"; a guard refusal refuses the fetch). `--ignore-robots` is the same explicit opt-in, command line only.
 - The request to your own SearXNG instance goes through the address guard like every other fetch. An instance on a private home-network address is
   now refused; `FNBF_SEARXNG_ALLOW_LOCALHOST=1` is the one opt-in, for `localhost` and loopback addresses only, and a redirect from there is never followed.
 - Text taken from a page or a checked post that the research glue prints outside a data block (sub-question text, run title, evidence title) is withheld
@@ -53,6 +53,14 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   caption file is fetched through the address guard; `429` inside a video id is not a rate limit.
 - `research fetch` sent no `User-Agent` (some sites answered 403): the fetcher now sets the FNBF agent when the caller passes none.
 - A refusal raised while a response was being read (a redirect from https to http) was reported as a read error; the fetcher now reports it as a refusal.
+- robots.txt follows RFC 9309 in `check`, `research fetch`, the media path and the readers: 4xx means no rules; a 5xx answer, another status or a
+  network error means the page is not fetched, and it is reported as `ROBOTS_UNCHECKED` ("could not check robots.txt, assumed disallowed"), a status of its
+  own (exit 5), not as the site disallowing the path. The media hint says when robots.txt could not be read. Up to 512,000 bytes of robots.txt are parsed
+  (it was 500,000). `--ignore-robots` stays the one explicit opt-in, on the command line only.
+- The Windows job object that ends the media tools on a timeout now receives the child before it runs (the child is created suspended, joined, then
+  resumed); a grandchild started early could escape the job.
+- The answer-gate header no longer says "checked by the supplied judges" when the verdicts cover only some of the sentences that reached G8/G9: it says
+  "partially checked", with the counts, and "entailment not checked" when none were answered or none reached G8/G9.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
