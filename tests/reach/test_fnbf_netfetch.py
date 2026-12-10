@@ -109,6 +109,16 @@ def test_only_get_and_head():
     assert log == []
 
 
+def test_a_call_without_headers_still_names_the_tool():
+    # the research engine calls http_get(url) with no headers; a request with no User-Agent is refused by many servers
+    f, log = fetcher([FakeResponse(200, [], b"x")])
+    f("https://example.com/")
+    assert log[0]["headers"]["User-Agent"].startswith("Mozilla/5.0 (compatible; FNBF/")
+    f2, log2 = fetcher([FakeResponse(200, [], b"x")])
+    f2("https://example.com/", "GET", {"User-Agent": "mine/1"})
+    assert log2[0]["headers"]["User-Agent"] == "mine/1"
+
+
 def test_credentials_and_host_headers_from_the_caller_are_dropped():
     f, log = fetcher([FakeResponse(200, [], b"x")])
     f("https://example.com/", "GET", {"Cookie": "a=b", "Authorization": "Bearer x", "Proxy-Authorization": "y", "Host": "evil", "Content-Length": "9", "User-Agent": "t"})

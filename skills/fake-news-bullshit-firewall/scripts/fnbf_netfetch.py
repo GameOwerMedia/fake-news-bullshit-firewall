@@ -153,6 +153,9 @@ def _decode_body(raw: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool
     raise FetchError(f"unsupported content-encoding {enc!r}", "BAD_RESPONSE")
 
 
+USER_AGENT = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.com/GameOwerMedia/fake-news-bullshit-firewall)"
+
+
 def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
                  max_redirects: int = DEFAULT_MAX_REDIRECTS, resolver=None, opener=None):
     """Build an ``http_get`` function. ``resolver`` and ``opener`` exist for tests."""
@@ -164,6 +167,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         if method not in ALLOWED_METHODS:
             raise Refused(f"method {method} is not allowed (GET and HEAD only)")
         hdrs = {k: str(v) for k, v in (headers or {}).items() if k.lower() not in DROPPED_HEADERS}
+        hdrs.setdefault("User-Agent", USER_AGENT)         # the research engine calls http_get(url) with no headers
         hdrs.setdefault("Accept-Encoding", "gzip")
         hdrs.setdefault("Connection", "close")
         current, chain = url, []
