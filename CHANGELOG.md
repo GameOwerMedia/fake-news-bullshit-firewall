@@ -57,6 +57,23 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   network error means the page is not fetched, and it is reported as `ROBOTS_UNCHECKED` ("could not check robots.txt, assumed disallowed"), a status of its
   own (exit 5), not as the site disallowing the path. The media hint says when robots.txt could not be read. Up to 512,000 bytes of robots.txt are parsed
   (it was 500,000). `--ignore-robots` stays the one explicit opt-in, on the command line only.
+- Network and media code:
+  - robots.txt errors (a network error, a 5xx answer, another status that is neither 2xx nor 4xx) no longer read as "allowed": the page is not fetched (see
+    the robots.txt entry above).
+  - A stale `ocr.json` or `transcript.json` from an earlier run is deleted before the worker runs and read only when the run reports success, so an old result
+    cannot stand in for a new one.
+  - OCR engine warnings logged at startup with no text found now fail the frames and the stage instead of reading as "no text".
+  - A redirect from https to http is refused, in the page fetcher and in the shared fetcher; the refusal is no longer swallowed by the generic network-error handler.
+  - ExifTool is started with an empty `-config`, so it no longer loads a configuration file from the current folder.
+  - The exit status of ffmpeg is checked: old output files are removed before each pass, and a pass that fails or writes nothing marks its stage as failed
+    with a "STAGE FAILED" notice.
+  - Nested JSON-LD is walked with an explicit stack and a node cap (`MAX_LD_NODES`), so deep nesting can no longer exhaust the interpreter's recursion limit.
+  - A host name that cannot be IDNA-encoded is refused instead of raising an unhandled error.
+  - A corrupt compressed body raises a fetch error instead of returning the compressed bytes as if they were the page.
+  - End tags that belong to start tags dropped past the node cap of the text extractor are ignored, so they cannot close elements that are still open.
+  - The `maigret` launcher is looked up in the right order for the platform: the `.cmd` file first on Windows only.
+  - When a media tool runs into its time limit on Windows, the whole process tree is ended (the child runs in a job object that is terminated), not only the
+    direct child.
 - The Windows job object that ends the media tools on a timeout now receives the child before it runs (the child is created suspended, joined, then
   resumed); a grandchild started early could escape the job.
 - The answer-gate header no longer says "checked by the supplied judges" when the verdicts cover only some of the sentences that reached G8/G9: it says
