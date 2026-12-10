@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "fnbf": {
-      "command": "python",
+      "command": "${FNBF_PYTHON:-python3}",
       "args": [
-        "skills/fake-news-bullshit-firewall/scripts/fnbf.py",
+        "${CLAUDE_PLUGIN_ROOT}/skills/fake-news-bullshit-firewall/scripts/fnbf.py",
         "mcp"
       ]
     }
