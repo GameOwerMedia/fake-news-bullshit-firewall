@@ -15,3 +15,12 @@ Thumbs.db
 build/
 dist/
 *.egg-info/
+.claude/settings.local.json
+*.fnbf-bak
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+.idea/
+.vscode/
+*.swp

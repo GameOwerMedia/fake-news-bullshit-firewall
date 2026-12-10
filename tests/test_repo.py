@@ -152,6 +152,43 @@ class HygieneTests(unittest.TestCase):
             self.assertIsNone(pat.search(p.read_text(encoding="utf-8", errors="replace")), p)
 
 
+class PackagingTests(unittest.TestCase):
+    def test_every_engine_module_is_packaged(self):
+        import tomllib
+        cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        packaged = set(cfg["tool"]["setuptools"]["py-modules"])
+        on_disk = {p.stem for p in SCRIPTS.glob("fnbf*.py")}
+        self.assertEqual(on_disk - packaged, set(), "modules missing from py-modules (pip install would break)")
+        self.assertEqual(packaged - on_disk, set())
+
+    def test_build_requirement_reads_licence_expressions(self):
+        import tomllib
+        cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        req = cfg["build-system"]["requires"][0]
+        self.assertRegex(req, r"setuptools>=(7[7-9]|[89]\d)")   # a licence expression and license-files need setuptools 77
+        self.assertEqual(cfg["project"]["license"], "Apache-2.0")
+        self.assertIn("Homepage", cfg["project"]["urls"])
+
+    def test_gitignore_covers_local_and_tool_state(self):
+        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for needle in (".claude/settings.local.json", "*.fnbf-bak", ".coverage", ".ruff_cache/", ".mypy_cache/", ".idea/", ".vscode/", ".env"):
+            self.assertIn(needle, ignored)
+
+    def test_dependabot_watches_actions_and_pip(self):
+        text = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+        for eco in ("github-actions", "pip"):
+            self.assertIn(f'package-ecosystem: "{eco}"', text)
+
+    def test_one_version_everywhere_including_the_user_agent_and_the_bug_template(self):
+        v = fnbf.__version__
+        import fnbf_fetch
+        self.assertIn(f"FNBF/{'.'.join(v.split('.')[:2])};", fnbf_fetch.UA)
+        self.assertIn(f"fnbf {v}", (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8"))
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotRegex(readme, r"(?i)unreleased")
+        self.assertIn(f"version {v}", readme)
+
+
 class InstallerTests(unittest.TestCase):
     def test_powershell_installer_never_exits_the_users_shell(self):
         # `irm .../install.ps1 | iex` runs in the caller's session: a bare `exit` would close their terminal.

@@ -3,7 +3,7 @@
 # Packaging is only needed for "pip install fnbf[mcp]" (the MCP server).
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]   # 77 is the first release that reads a licence expression and license-files
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -20,6 +20,11 @@ keywords = ["agent-skills", "mcp", "claude-code", "fact-checking", "misinformati
 [project.optional-dependencies]
 mcp = ["mcp>=2"]
 
+[project.urls]
+Homepage = "https://github.com/GameOwerMedia/fake-news-bullshit-firewall"
+Issues = "https://github.com/GameOwerMedia/fake-news-bullshit-firewall/issues"
+Changelog = "https://github.com/GameOwerMedia/fake-news-bullshit-firewall/blob/main/CHANGELOG.md"
+
 [project.scripts]
 fnbf = "fnbf:main"
 
@@ -28,7 +33,7 @@ package-dir = { "" = "skills/fake-news-bullshit-firewall/scripts", "fnbf_data" =
 packages = ["fnbf_data"]
 py-modules = [
   "fnbf", "fnbf_check", "fnbf_claims", "fnbf_crossexam", "fnbf_evidence", "fnbf_extract", "fnbf_fetch", "fnbf_ifcn",
-  "fnbf_install", "fnbf_integrations", "fnbf_mcp", "fnbf_media", "fnbf_media_worker", "fnbf_render", "fnbf_schema", "fnbf_verify",
+  "fnbf_install", "fnbf_integrations", "fnbf_mcp", "fnbf_media", "fnbf_media_worker", "fnbf_netguard", "fnbf_render", "fnbf_schema", "fnbf_verify",
 ]
 
 [tool.setuptools.package-data]
