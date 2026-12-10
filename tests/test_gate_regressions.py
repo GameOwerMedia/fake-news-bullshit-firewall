@@ -483,12 +483,13 @@ class RobotsPolicyTests(unittest.TestCase):
             res = eng.fetch("https://news.example/a")
             self.assertIn("robots.txt step", res["refused"])
             self.assertEqual(calls, ["https://news.example/robots.txt"])
-        # a fetcher that merely has no answer for robots.txt (an offline set, say) is "no answer", not a guard refusal
+        # a fetcher that refuses robots.txt without an answer (an offline set, say) gave no answer: the page is not fetched
         tmp, st, eng, calls = self._engine(cr.FetchRefused("not available offline"))
         with tmp:
             res = eng.fetch("https://news.example/a")
-            self.assertIn("source", res)
-            self.assertIn("page fetch decides", res["robots_note"])
+            self.assertIn("ROBOTS_UNCHECKED", res["refused"])
+            self.assertIn("could not be checked", res["refused"])
+            self.assertEqual(calls, ["https://news.example/robots.txt"])
 
     def test_the_real_fetcher_refuses_robots_of_a_private_host_as_a_guard_refusal(self):
         for url in ("http://127.0.0.1/robots.txt", "http://10.0.0.1/robots.txt"):
