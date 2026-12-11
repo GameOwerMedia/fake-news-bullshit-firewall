@@ -46,8 +46,8 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   The injection scan reads look-alike numeral letters (`ⅬⅬⅯ`) as the letters they are.
 - Account check: a sign-in message anywhere in a JSON answer (any key, nested lists) or a redirect to a sign-in path is `LOGIN_REQUIRED` whatever the markers say; a
   positive marker that does not compare the asked name is refused when the rules are loaded; a name-comparing marker is tested before any other test returns, and a marker that names more tests
-  holds only when all of them hold. The sign-in message is looked for in the parsed JSON (an escape such as `\u0020` hides it only in the raw text), and a JSON answer that is too large or too deeply nested to be read to its end is
-  `UNKNOWN`, never `EXISTS` or `NOT_FOUND`. The Telegram rule now also needs the name in the page.
+  holds only when all of them hold. The sign-in message is looked for in the parsed JSON (an escape such as `\u0020` hides it only in the raw text), and a JSON answer that is too large or too deeply nested to be read in full is
+  `UNKNOWN` (`JSON_NOT_READ_IN_FULL`), never `EXISTS` or `NOT_FOUND`. The Telegram rule now also needs the name in the page.
 - robots.txt is never read through a redirect, by `check`, `research fetch` and the readers: any 3xx answer for it (also to a www. variant or to the same host with another scheme), and an answer that came from another
   address than the one asked, is `ROBOTS_UNCHECKED` and the page is not fetched. A 4xx answer from the address itself still means no rules.
 - Readers: an unclosed `<title>` is cut at 200 characters and no longer swallows the text of the page, so a bot-check sentence after it is read.

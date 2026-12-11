@@ -619,8 +619,8 @@ def _same_query(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-JSON_MAX_NODES = 200_000      # a parsed answer is walked to its end up to this many values and this depth;
-JSON_MAX_DEPTH = 100          # beyond either, the walk stops and the answer is not read (no answer, never a record)
+JSON_NODE_LIMIT = 50_000      # values and keys of one JSON answer that are read for a sign-in message;
+JSON_DEPTH_LIMIT = 100        # levels of nesting that are read: beyond either, the walk stops and the answer is not read (no answer, never a record)
 
 
 def _json_sign_in(obj) -> tuple[bool, bool]:
@@ -633,7 +633,7 @@ def _json_sign_in(obj) -> tuple[bool, bool]:
     while stack:
         o, depth = stack.pop()
         nodes += 1
-        if nodes > JSON_MAX_NODES:
+        if nodes > JSON_NODE_LIMIT:
             return False, False
         if isinstance(o, str):
             if any(m in " ".join(o.lower().split()) for m in LOGIN_TEXT):
@@ -641,7 +641,7 @@ def _json_sign_in(obj) -> tuple[bool, bool]:
         elif isinstance(o, (dict, list)):
             if not o:
                 continue
-            if depth >= JSON_MAX_DEPTH:
+            if depth >= JSON_DEPTH_LIMIT:
                 complete = False
                 continue
             if isinstance(o, dict):
@@ -710,7 +710,7 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     if login_text:
         return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
     if not json_complete:
-        return out(UNKNOWN, "JSON_NOT_READ_TO_THE_END", "the JSON answer is too large or too deeply nested to be read to its end; "
+        return out(UNKNOWN, "JSON_NOT_READ_IN_FULL", "the JSON answer is too large or too deeply nested to be read to its end; "
                                                         "a sign-in message could be hiding in the part that was not read, so it says nothing about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
