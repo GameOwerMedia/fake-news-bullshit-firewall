@@ -14,7 +14,8 @@ Hard rules, enforced here and by tests:
   * robots.txt is respected by default (user-agent token FNBF, else *); a disallowed path is
     DISALLOWED_BY_ROBOTS and is not fetched, unless the caller opts in with ignore_robots=True. A robots.txt
     that cannot be read (network error, 5xx) is ROBOTS_UNCHECKED: not fetched either, and not reported as the
-    site's refusal (RFC 9309 §2.3.1.4); a 4xx answer means no rules. A refusal
+    site's refusal (RFC 9309 §2.3.1.4); a 4xx answer means no rules. robots.txt is never read through a redirect: a 3xx answer
+    (also to a www. variant, or to the same host with another scheme) is ROBOTS_UNCHECKED too. A refusal
     by the address guard at the robots step refuses the whole fetch (REFUSED); it is never read as "allowed";
   * the fetched page is untrusted data.
 Statuses: OK, BLOCKED_BY_SITE, DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, UNREACHABLE, NO_TEXT, NOT_TEXT, REFUSED.

@@ -101,7 +101,9 @@ Per sentence, all deterministic (G1 to G7):
   the check on). "The company went bankrupt." and "The vaccine causes infertility." pass this way. Questions, tagged sentences,
   abstention lines and very short lines are also `checked: false` but are not counted: they are not claims. With `--strict-untagged`
   every untagged declarative sentence without a citation, a short one ("Prices fell.") too, is UNSUPPORTED at G2; tag opinions and summaries `[opinion]` or `[summary]`.
-  Questions, tagged sentences and abstention lines keep their treatment.
+  Questions, tagged sentences and abstention lines keep their treatment. A sentence is a question only when its own last character, after the closing quotes
+  and brackets that wrap it are taken off, is "?" and those wrappers open at the start of the sentence; `Smith said "why?"` is a claim about Smith. A sentence with a name,
+  a number or a date is never exempt as a question. The same quotes and brackets are taken off before the words are counted.
 - **G2** a factual sentence needs a `[S#:e#]` citation. **G3** the id must exist, the evidence item must belong to that source, and the
   stored text must still have its recorded hash. **G4** the cited passage must be in the stored page, verbatim after normalisation
   (a near match is accepted and marked `fuzzy`).
@@ -193,7 +195,7 @@ as single-source, 7 passed as non-factual or supported); with the fixes 15 are r
 | Command | Sent, to whom |
 |---|---|
 | `research init`, `plan`, `results`, `add-text`, `read`, `evidence`, `gaps`, `stop`, `next-round`, `status`, `from-report`, `attach`, `gate` | Nothing. Local files in the run folder. |
-| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are walked one hop at a time: before a hop is requested its target passes the address guard and the robots.txt of its own scheme and host, and a refused target is never requested; every hop counts as one fetch of the budget. The robots.txt request and every hop of one page share one 60 s deadline. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; a 5xx answer, another status or a network error means the page is not fetched, and the result says `ROBOTS_UNCHECKED: could not check robots.txt, assumed disallowed` (not "the site disallows"); a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
+| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are walked one hop at a time: before a hop is requested its target passes the address guard and the robots.txt of its own scheme and host, and a refused target is never requested; every hop counts as one fetch of the budget. The robots.txt request and every hop of one page share one 60 s deadline. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; a 3xx answer is never followed (it means the same as a 5xx answer), a 5xx answer, another status or a network error means the page is not fetched, and the result says `ROBOTS_UNCHECKED: could not check robots.txt, assumed disallowed` (not "the site disallows"); a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
 | `research search` | Your query, to the SearXNG instance you named in `FNBF_SEARXNG_URL`, and nothing else. |
 
 The run folder lives under `FNBF_HOME` (or the folder you pass) and holds the fetched pages. Delete it when you are done.

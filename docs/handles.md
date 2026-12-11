@@ -56,7 +56,10 @@ date shown, from one network address, and nothing about later. `fnbf.py handle d
 
 A rule whose positive marker only says that something is there (a field exists or is not empty, or a text appears) without comparing the name that was
 asked about is refused when the rules are loaded, also inside `any_of` and `all_of`, unless another member of the same `all_of` group compares the name.
-A marker that compares the name is tested before any other test of the marker returns.
+A marker that compares the name (`equals_name`, or `equals` or `contains` holding `{name}`) is tested before any other test of the marker, and its failure ends the marker as no match;
+a marker that names more tests (`exists`, `non_empty`, `contains`) holds only when all of them hold.
+A sign-in message is looked for in the parsed JSON, in every key and every string value, after the parser has decoded the escapes. The walk has limits on the number of values and on
+the depth; an answer that the walk could not read to its end is `UNKNOWN` (`JSON_NOT_READ_TO_THE_END`), never `EXISTS` or `NOT_FOUND`. A body that cannot be parsed is read as text.
 
 ### Checkable (17)
 

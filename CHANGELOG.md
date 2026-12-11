@@ -39,9 +39,18 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 
 ### Fixed
 - Answer gate: a number written with a number character (`½`, `²`, `⑩`, `Ⅳ`, as in `CO₂`, `m²`, `U²³⁸`) makes the sentence factual and is compared as one token, exactly as written
-  (after NFC only): `10⁸` no longer matches `108` and `2` no longer matches inside `2024`. A short sentence in quotes or brackets, or a quoted question, is read as the sentence inside.
+  (after NFC only): `10⁸` no longer matches `108` and `2` no longer matches inside `2024`. A short sentence in quotes or brackets is read as the sentence inside.
+- Answer gate: the sentence and the span are compared in one view (invisible format characters removed from both, the shared normalisation on both), so the same number written the
+  same way always matches (Arabic-Indic digits, full-width digits, `⁸`, also when an invisible character sits inside the span), and a `₂` glued to `10` by an invisible character is `10₂`, not a lone `₂`.
+  A question mark inside a quotation that the sentence only reports (`Smith said "why?"`) no longer makes the sentence a question, and a sentence with a name, a number or a date is never exempt as a question.
+  The injection scan reads look-alike numeral letters (`ⅬⅬⅯ`) as the letters they are.
 - Account check: a sign-in message anywhere in a JSON answer (any key, nested lists) or a redirect to a sign-in path is `LOGIN_REQUIRED` whatever the markers say; a
-  positive marker that does not compare the asked name is refused when the rules are loaded; a name-comparing marker is tested before any other test returns. The Telegram rule now also needs the name in the page.
+  positive marker that does not compare the asked name is refused when the rules are loaded; a name-comparing marker is tested before any other test returns, and a marker that names more tests
+  holds only when all of them hold. The sign-in message is looked for in the parsed JSON (an escape such as `\u0020` hides it only in the raw text), and a JSON answer that is too large or too deeply nested to be read to its end is
+  `UNKNOWN`, never `EXISTS` or `NOT_FOUND`. The Telegram rule now also needs the name in the page.
+- robots.txt is never read through a redirect, by `check`, `research fetch` and the readers: any 3xx answer for it (also to a www. variant or to the same host with another scheme), and an answer that came from another
+  address than the one asked, is `ROBOTS_UNCHECKED` and the page is not fetched. A 4xx answer from the address itself still means no rules.
+- Readers: an unclosed `<title>` is cut at 200 characters and no longer swallows the text of the page, so a bot-check sentence after it is read.
 - Readers: every redirect hop of a page and of a feed is checked (address rules, https to http in any case of the scheme, the robots.txt of its own scheme and host) before it is requested; a redirect to an unsupported scheme or to an address with credentials is `BAD_INPUT`; one 60 s deadline covers the robots.txt request and all hops of a page, and the reading proxy has a deadline of its own.
 - A robots.txt cut at the read limit is `ROBOTS_UNCHECKED` (its rules are not guessed); one that could not be read because the deadline of the page ran out is not remembered for the next page of that host.
 - Address guard: a lookup that could not be completed (timeout, server failure, empty answer) is refused; only a name that definitely does not exist may still be asked of the Internet Archive, never fetched directly or sent to the reading proxy. A host name that cannot be encoded, or a URL with a space, is a malformed URL on every path.
