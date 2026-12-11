@@ -613,12 +613,12 @@ def test_a_host_name_that_cannot_be_encoded_is_refused_not_an_error(monkeypatch)
     def lookup(host, port, **kw):
         raise UnicodeError("label empty or too long")           # what the system lookup raises for such a name
     monkeypatch.setattr(nf._ng, "_getaddrinfo", lookup)
-    for url in ("https://" + "a" * 70 + ".example.com/x", "https://bad..example.com/x"):
-        why = nf.third_party_problem(url, allow_missing_name=True)
-        assert why and "cannot be resolved" in why, url
+    why = nf.third_party_problem("https://ok.example.com/x", allow_missing_name=True)
+    assert why and "cannot be resolved" in why
     monkeypatch.setattr(nf._ng, "_getaddrinfo", lambda *a, **k: pytest.fail("a name that cannot be encoded is not looked up"))
-    why = nf.third_party_problem("https://ex" + chr(0xFFFD) + "ample.example.com/x", allow_missing_name=True)
-    assert why and "cannot be encoded" in why
+    for url in ("https://" + "a" * 70 + ".example.com/x", "https://bad..example.com/x", "https://xn--.example.com/x", "https://ex" + chr(0xFFFD) + "ample.example.com/x"):
+        why = nf.third_party_problem(url, allow_missing_name=True)
+        assert why and "cannot be encoded" in why, url
 
 
 def test_the_resolver_error_number_is_kept_on_the_error(monkeypatch):

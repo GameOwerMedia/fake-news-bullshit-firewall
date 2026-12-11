@@ -111,6 +111,15 @@ class IpRuleTests(unittest.TestCase):
             self.assertTrue(G.url_problem(u), u)
         self.assertIsNone(G.url_problem("https://news.example.com./a"))
 
+    def test_a_host_name_that_cannot_be_encoded_or_holds_a_space_is_malformed_for_every_path(self):
+        for host in ("exa..mple.com", "a" * 70 + ".example.com", "bad" + chr(0xFFFD) + ".example.com", ".example.com", "xn--.example.com"):
+            why = G.url_problem("https://" + host + "/x")
+            self.assertTrue(why and "cannot be encoded" in why, host)
+            self.assertTrue(F.url_problem("https://" + host + "/x"), host)
+        self.assertTrue(G.url_problem("https://a b.example.com/x"))
+        self.assertIsNone(G.url_problem("https://" + chr(0x144) + "ews.example.com/a"))         # a name with a letter outside ASCII is fine
+        self.assertIsNone(G.url_problem("https://xn--ews-owa.example.com/a"))
+
 
 class ResolveTests(unittest.TestCase):
     def fake_dns(self, mapping):

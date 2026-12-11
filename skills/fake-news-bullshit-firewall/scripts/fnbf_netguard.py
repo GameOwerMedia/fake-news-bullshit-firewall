@@ -75,6 +75,8 @@ def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
     check = check or ip_problem
     if not isinstance(url, str) or not url.strip() or len(url) > 2048:
         return "empty or too long"
+    if any(ord(c) < 33 or ord(c) == 127 for c in url.strip()):
+        return "control characters or spaces in the URL"
     try:
         p = urllib.parse.urlsplit(url.strip())
         host, _port = (p.hostname or "").lower().rstrip("."), p.port     # "localhost." and "127.0.0.1." are the same hosts
@@ -96,6 +98,10 @@ def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
             return f"non-public host {host!r}"
         if NUMERIC_HOST.match(host):
             return f"non-canonical numeric host {host!r} refused"
+        try:
+            host.encode("idna").decode("idna")       # a label that cannot be encoded, or an xn-- label that cannot be decoded
+        except UnicodeError:
+            return "malformed URL (the host name cannot be encoded)"
     else:
         why = check(ip)
         if why:
