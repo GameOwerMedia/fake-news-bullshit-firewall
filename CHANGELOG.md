@@ -71,6 +71,26 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   now passed on.
 - A span that starts or ends in the middle of a word was refused with the plain "not found verbatim"; the message now says that its start or end falls
   inside a word and that a span must begin and end on a word boundary.
+- Research engine and run store, after a second full read:
+  - A redirect during `research fetch` is checked against robots.txt too: to another path of the host (the rules apply to each path) or to another host
+    (that host's robots.txt is read). A page that came back from a disallowed or unreadable target is discarded, not stored.
+  - A robots.txt that the fetcher refuses without an answer is no answer: the page is not fetched (`ROBOTS_UNCHECKED`). It used to count as allowed. An offline
+    set of pages should answer HTTP 404 for robots.txt, which means no rules.
+  - Every request for robots.txt is counted (against the fetch budget, on its own counter) and the wall clock is checked before it is made, so a long
+    list of new hosts, or `--query` with a high `--limit`, ends at the budget; addresses that need no request cost nothing.
+  - `run.json` is changed under the run lock from a fresh read (`RunStore.update_meta`): two processes can no longer roll back each other's ids, counters or
+    recorded stop. A new run folder is claimed with an exclusive create of `run.json`, so two creators cannot both win and wipe each other's evidence.
+  - A query is recorded in one locked step, its results file first and its record after it; a record without a results file is written again instead of
+    failing the same query for good, and the same query run by two processes is recorded once.
+  - The injection scan also reads the text the way the quote check does (NFKC, zero-width and soft-hyphen characters removed), so an instruction written
+    with a zero-width character or in fullwidth letters is withheld and cannot be cited.
+  - Independent sources are counted over origins (`origin_roots`): a copy of a publisher's page on another site and that publisher's other page are one
+    origin, as are two pages that declare the same canonical link. A short-link host that redirects to a news site is no longer the publisher: the publisher
+    is taken from the URL the text came from.
+  - Quotes: a superscript, subscript, circled number or fraction is not folded into plain digits (`1²` is not `12`), and a quote cannot begin or end on
+    the apostrophe or hyphen inside a word (`t panic` in `don't panic`, `the well-` in `the well-known`).
+  - `research` reads a file named on the command line as at most its cap and only when it is a regular file: a pipe, a device, a link or a folder is
+    refused instead of blocking, and `add-text` no longer loads a huge file before cutting it.
 - Network and media code:
   - robots.txt errors (a network error, a 5xx answer, another status that is neither 2xx nor 4xx) no longer read as "allowed": the page is not fetched (see
     the robots.txt entry above).
