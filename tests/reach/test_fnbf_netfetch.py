@@ -586,3 +586,79 @@ def test_a_lookup_that_does_not_answer_in_time_means_the_name_is_not_handed_over
     finally:
         release.set()
     assert why and "TIMEOUT" in why and time.monotonic() - t0 < 3
+
+
+def _missing_name(host, port):
+    raise nf.FetchError(f"DNS failure for {host}", "DNS", socket.EAI_NONAME)
+
+
+def test_a_name_that_does_not_exist_may_go_to_an_archive_service_and_nothing_else_may():
+    url = "https://expired.example.com/story"
+    assert nf.third_party_problem(url, resolver=_missing_name, allow_missing_name=True) is None
+    assert nf.third_party_problem(url, resolver=_missing_name)                      # the reading proxy gets no name that does not exist
+    assert nf.third_party_problem(url, resolver=_missing_name, allow_missing_name=False)
+    fails = {
+        "a temporary failure of the name server": lambda h, p: (_ for _ in ()).throw(nf.FetchError("again", "DNS", socket.EAI_AGAIN)),
+        "a failure without a number": lambda h, p: (_ for _ in ()).throw(nf.FetchError("odd", "DNS")),
+        "an empty answer": lambda h, p: [],
+        "a timeout": lambda h, p: (_ for _ in ()).throw(nf.FetchError("slow", "TIMEOUT")),
+        "a private address": lambda h, p: ["10.0.0.8"],
+        "a mix with a private address": lambda h, p: ["93.184.216.34", "127.0.0.1"],
+    }
+    for what, resolver in fails.items():
+        assert nf.third_party_problem(url, resolver=resolver, allow_missing_name=True), what
+
+
+def test_a_host_name_that_cannot_be_encoded_is_refused_not_an_error(monkeypatch):
+    def lookup(host, port, **kw):
+        raise UnicodeError("label empty or too long")           # what the system lookup raises for such a name
+    monkeypatch.setattr(nf._ng, "_getaddrinfo", lookup)
+    for url in ("https://" + "a" * 70 + ".example.com/x", "https://bad..example.com/x"):
+        why = nf.third_party_problem(url, allow_missing_name=True)
+        assert why and "cannot be resolved" in why, url
+    monkeypatch.setattr(nf._ng, "_getaddrinfo", lambda *a, **k: pytest.fail("a name that cannot be encoded is not looked up"))
+    why = nf.third_party_problem("https://ex" + chr(0xFFFD) + "ample.example.com/x", allow_missing_name=True)
+    assert why and "cannot be encoded" in why
+
+
+def test_the_resolver_error_number_is_kept_on_the_error(monkeypatch):
+    def gone(host, port, **kw):
+        raise socket.gaierror(socket.EAI_NONAME, "no such name")
+
+    def again(host, port, **kw):
+        raise socket.gaierror(socket.EAI_AGAIN, "try again")
+    monkeypatch.setattr(nf._ng, "_getaddrinfo", gone)
+    with pytest.raises(nf.FetchError) as e:
+        nf._resolve("gone.example.com", 443)
+    assert e.value.code == "DNS" and e.value.gai_errno == socket.EAI_NONAME
+    monkeypatch.setattr(nf._ng, "_getaddrinfo", again)
+    with pytest.raises(nf.FetchError) as e:
+        nf._resolve("busy.example.com", 443)
+    assert e.value.gai_errno == socket.EAI_AGAIN
+    monkeypatch.setattr(nf._ng, "_getaddrinfo", gone)
+    assert nf.third_party_problem("https://gone.example.com/x", allow_missing_name=True) is None
+
+
+def test_a_body_is_never_returned_as_complete_when_the_deadline_timer_fired_during_the_read():
+    log = []
+
+    class DyingResponse(FakeResponse):
+        def __init__(self, conn):
+            super().__init__(200, [], b"partial body")
+            self.conn, self.calls = conn, 0
+
+        def read1(self, n=-1):
+            self.calls += 1
+            if self.calls == 1:
+                return b"partial"
+            self.conn.fnbf_fired.set()              # the timer closed the connection: the read ends with an empty answer (end of file)
+            return b""
+
+    class DyingConn(FakeConn):
+        def getresponse(self):
+            return DyingResponse(self)
+
+    f = nf.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=lambda scheme, host, ip, port, timeout: DyingConn([], log, ip, host))
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/a", "GET", {})
+    assert e.value.code == "TIMEOUT"

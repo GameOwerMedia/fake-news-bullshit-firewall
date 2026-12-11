@@ -70,9 +70,10 @@ DROPPED_HEADERS = ("cookie", "authorization", "proxy-authorization", "host", "co
 class FetchError(Exception):
     """A transport failure. ``code`` is one of TIMEOUT, DNS, CONNECT, TLS, TOO_MANY_REDIRECTS, BAD_RESPONSE."""
 
-    def __init__(self, message: str, code: str = "CONNECT"):
+    def __init__(self, message: str, code: str = "CONNECT", gai_errno: int | None = None):
         super().__init__(message)
         self.code = code
+        self.gai_errno = gai_errno          # the resolver's own error number for a DNS failure (socket.EAI_NONAME: no such name)
 
 
 class Refused(FetchError, _ng.Refused):
@@ -121,7 +122,7 @@ def _resolve(host: str, port: int) -> list[str]:
     try:
         infos = _ng._getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise FetchError(f"DNS failure for {host}: {exc}", "DNS") from None
+        raise FetchError(f"DNS failure for {host}: {exc}", "DNS", exc.errno) from None
     except UnicodeError:
         raise FetchError("host name cannot be encoded", "DNS") from None
     out: list[str] = []
@@ -163,11 +164,14 @@ def _resolve_within(resolve, host: str, port: int, seconds: float) -> list[str]:
     return box["addrs"]
 
 
-def third_party_problem(url: str, seconds: float = 10.0, resolver=None) -> str | None:
+def third_party_problem(url: str, seconds: float = 10.0, resolver=None, allow_missing_name: bool = False) -> str | None:
     """Why an address must not be handed to a third party (an archive service, a reading proxy), or None. The string rules of
-    the guard first; then the name is resolved once, here, and every address it gives has to be public: a name that points at
-    a private address is not sent either, and a name that does not resolve here cannot be shown to be public. The lookup is
-    bounded by ``seconds`` and counted with the other lookups that are still waiting."""
+    the guard first; then the name is resolved once, here, and every address it gives has to be public. It fails closed: a name
+    that points at a private address, a lookup that timed out or could not start (the cap of lookups in flight), a temporary
+    failure of the name server, an empty answer and a host name that cannot be encoded all refuse. The one lookup failure that
+    is not a refusal, with ``allow_missing_name`` (an archive lookup, which is what a dead site is for), is a definite "this
+    name does not exist" (NXDOMAIN, socket.EAI_NONAME); nothing is ever fetched from such a name directly. The lookup is bounded
+    by ``seconds`` and counted with the other lookups that are still waiting."""
     why = _ng.url_problem(url)
     if why:
         return why
@@ -185,6 +189,8 @@ def third_party_problem(url: str, seconds: float = 10.0, resolver=None) -> str |
     try:
         addrs = _resolve_within(resolver or _resolve, host, p.port or (443 if p.scheme == "https" else 80), seconds)
     except FetchError as exc:
+        if allow_missing_name and exc.code == "DNS" and exc.gai_errno == socket.EAI_NONAME:
+            return None
         return f"{host} cannot be resolved here ({exc.code}), so it cannot be shown to be a public address"
     if not addrs:
         return f"{host} has no address"
