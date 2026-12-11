@@ -259,7 +259,11 @@ class GateAndStoreRegressions(unittest.TestCase):
             e1 = eng.add_evidence(s_b, "c", "Beta orchard revenue was 10 million dollars in 2024.", "Q1")
             e2 = eng.add_evidence(s_blog, "c", "Beta orchard revenue was 10 million dollars in 2024.", "Q1")
             out = fnbf_gate.run_gate(st, f"Beta orchard revenue was 10 million dollars in 2024. [{s_b}:{e1['id']}] [{s_blog}:{e2['id']}]")
-            self.assertEqual(out["sentences"][0]["label"], "SUPPORTED-BY-SPAN")
+            # clusters.json keeps the narrow grouping above, but independence is counted over origins, as `research gaps` counts
+            # it: the blog is a copy of the first bbc page and the second bbc page is bbc too, so the two citations are one origin
+            self.assertEqual(out["sentences"][0]["label"], "SINGLE-SOURCE")
+            self.assertEqual(out["sentences"][0]["reason"], "one independent origin behind the sentence")
+            self.assertEqual(sorted(out["sentences"][0]["clusters"]), sorted({cl[s_b], cl[s_blog]}))
 
     # F19: IP literals stay full addresses in publisher()
     def test_f19_publisher_ip_address(self):

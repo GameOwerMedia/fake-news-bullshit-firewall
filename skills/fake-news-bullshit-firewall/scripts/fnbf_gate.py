@@ -12,7 +12,8 @@ Gates, in order (a sentence is evaluated by all of them; the first that fails is
       no number, date or proper name are NON-FACTUAL. A tag never hides a number or a date. An untagged
       sentence with no citation, number, date or name is NON-FACTUAL but was never checked: its result has
       checked=false, and the header counts such sentences (unchecked_untagged). strict_untagged makes every
-      untagged declarative sentence factual, so it needs a citation (G2).
+      untagged declarative sentence factual, so it needs a citation (G2), a short one ("Inflation fell.") too.
+      A number written as one character (a fraction, a superscript, a circled number) is a number like any other.
   G2 every factual sentence carries at least one citation id.
   G3  every cited id resolves to an evidence item of that source and the stored text still matches its hash.
   G4  the cited span exists verbatim (Unicode NFKC, whitespace, quotes, dashes, line hyphenation) in the
@@ -20,7 +21,8 @@ Gates, in order (a sentence is evaluated by all of them; the first that fails is
   G5  anchors: every number (units converted, rounding respected), date, proper name, quoted string and
       negation of the sentence appears in the cited span(s), and no negation of the span's matching clause is
       missing from the sentence.
-  G6  independence: fewer than two independent clusters behind the sentence -> SINGLE-SOURCE.
+  G6  independence: fewer than two independent origins behind the sentence -> SINGLE-SOURCE (the origins are the ones
+      `research gaps` counts: fnbf_research.origin_roots, so a copy of a publisher's page and that publisher's other page are one).
   G7  the span is not an injected-instruction passage; a sentence phrased as current gets the date of its
       source (or fails, with fresh_policy="fail", when the source is stale or undated).
   G8/G9  entailment hooks only: a function(sentence, spans) -> "SUPPORTED" | "PARTIAL" | "NOT" supplied by the
@@ -53,6 +55,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:          # lets "python -I fnbf_gate.py" find its sibling modules
     sys.path.insert(0, _HERE)
 
+import fnbf_research
 import fnbf_store
 from fnbf_store import RunStore, StoreError, find_verbatim, fold, normalize, normalize_with_map
 
@@ -403,6 +406,33 @@ def parse_citations(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
     stripped = _CITE.sub(" ", raw)
     bad = [m.group(0) for m in _CITE_BAD.finditer(stripped)]
     return cites, bad
+
+
+def number_chars(text: str) -> str:
+    """Write numbers that are one character (category No: a fraction, a superscript or subscript digit, a circled number) as
+    plain digits, for anchor extraction only (the quote check keeps them apart: `1²` is not `12` there). A fraction after a
+    whole number is one mixed number (`1½` is 1.5). Without this a claim like "½ of the fund" has no number anchor at all."""
+    if text.isascii():
+        return text
+    out: list[str] = []
+    for ch in text:
+        if ord(ch) <= 127 or unicodedata.category(ch) != "No":
+            out.append(ch)
+            continue
+        try:
+            v = unicodedata.numeric(ch)
+        except ValueError:
+            out.append(unicodedata.normalize("NFKC", ch))
+            continue
+        if v != int(v):
+            j = len(out)
+            while j and len(out[j - 1]) == 1 and out[j - 1] in "0123456789":
+                j -= 1
+            if j < len(out):
+                v += int("".join(out[j:]))
+                del out[j:]
+        out.append(str(int(v)) if v == int(v) else f"{v:.6f}".rstrip("0"))
+    return "".join(out)
 
 
 def analysis_text(raw: str) -> str:
@@ -827,7 +857,7 @@ def _scoped(text: str, lang: str) -> tuple[set[str], set[str]]:
 
 def extract_anchors(sentence_text: str, lang: str) -> dict:
     """Everything the gate holds the sentence to: numbers, dates, years, times, names, quotes, negations."""
-    text = sentence_text
+    text = number_chars(sentence_text)
     dates, mask = extract_dates(text, lang)
     times = []
     for m in _TIME.finditer(text):
@@ -986,6 +1016,7 @@ class Context:
         self.evidence = {e["id"]: e for e in store.evidence()}
         self.clusters = store.clusters()
         self.cluster_of = {m: c for c in self.clusters for m in c["members"]}
+        self.origin = fnbf_research.origin_roots(store, self.clusters)      # source id -> independent origin, as `research gaps` counts
         self.plan = store.plan()["subquestions"]
         self._text: dict[str, str | Exception] = {}
         self._meta: dict[str, dict] = {}
@@ -1068,7 +1099,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     has_name = bool(anchors["names"])
     if _ABSTAIN.search(clean) and not cites and not bad and not has_digit_anchor and not has_name:
         return dict(res, label="NON-FACTUAL", reason="abstention line", checked=False)
-    if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name:
+    if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name and not (strict_untagged and words):
         return dict(res, label="NON-FACTUAL", reason="too short to be a claim", checked=False)
     if tag and not has_digit_anchor:
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)
@@ -1130,7 +1161,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
                 failed.append(("G7", f"phrased as current but the source is {status}"))
     # G6
     clusters = sorted({ctx.cluster_of[c["source"]]["id"] for c in supporting if c["source"] in ctx.cluster_of})
-    pubs = {ctx.source_meta(c["source"]).get("publisher") or c["source"] for c in supporting}
+    origins = {ctx.origin[c["source"]] for c in supporting if c["source"] in ctx.origin}
     res["clusters"] = clusters
     res["primary"] = any(ctx.source_meta(c["source"]).get("kind") == "primary" for c in supporting)
     res["subqs"] = sorted({c["subq"] for c in good if c.get("subq")})
@@ -1144,9 +1175,9 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         res.update(label="UNSUPPORTED", gate=first[0], reason="; ".join(r for g, r in failed if g == first[0])[:400])
         res["all_reasons"] = [f"{g}: {r}" for g, r in failed][:10]
         return res
-    if len(clusters) < 2 or len(pubs) < 2:
+    if len(origins) < 2:
         res.update(label="SINGLE-SOURCE", gate="G6",
-                   reason="one independent cluster behind the sentence" + (" (a primary source)" if res["primary"] else ""))
+                   reason="one independent origin behind the sentence" + (" (a primary source)" if res["primary"] else ""))
         res["failed_gates"] = ["G6"]
     else:
         res["label"] = "SUPPORTED-BY-SPAN"
