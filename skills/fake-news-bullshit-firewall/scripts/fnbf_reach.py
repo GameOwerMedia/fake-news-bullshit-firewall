@@ -45,6 +45,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:          # lets "python -I fnbf_reach.py" find fnbf_netguard
     sys.path.insert(0, _HERE)
 import fnbf_netfetch as _nf  # noqa: E402  (the one name lookup before a URL is handed to a third party)
+import fnbf_proc  # noqa: E402  (the one runner of an outside tool: its output is capped while it runs)
 
 __version__ = "0.4.0"
 TOOL_NAME = "fnbf-reach"                 # a repo that vendors this file sets its own tool name here
@@ -487,22 +488,15 @@ class _Run:
                 "rate_limit": self.rate_limit, "notes": self.notes, "third_party": self.third_party, "notice": NOTICE}
 
 
-class _OutputTooLarge(Exception):
-    """The tool wrote more than YTDLP_MAX_OUT bytes to stdout."""
+_OutputTooLarge = fnbf_proc.OutputTooLarge      # the tool wrote more than YTDLP_MAX_OUT bytes to stdout and was ended
 
 
 def _default_runner(argv, env, cwd, timeout):
-    """Run the tool with both streams going to temporary files (they are deleted on close), so that no output is held in
-    memory before it is checked: at most YTDLP_MAX_OUT bytes of stdout and 20 000 of stderr are read back. More stdout than
-    the limit is ``_OutputTooLarge``, never a silently cut document. The time limit ends a child that does not stop."""
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        p = subprocess.run(argv, stdout=out, stderr=err, timeout=timeout, cwd=cwd, env=env, stdin=subprocess.DEVNULL, shell=False)
-        out.seek(0)
-        err.seek(0)
-        data = out.read(YTDLP_MAX_OUT + 1)
-        if len(data) > YTDLP_MAX_OUT:
-            raise _OutputTooLarge()
-        return p.returncode, data, err.read(20_000)
+    """Run the tool with both streams going to temporary files (fnbf_proc, which this module may not do itself), so that no
+    output is held in memory before it is checked: at most YTDLP_MAX_OUT bytes of stdout and 20 000 of stderr are read back.
+    A tool whose output passes the limit is ended while it runs, on disk as well as in memory, and that is
+    ``_OutputTooLarge``, never a silently cut document. The time limit ends a child that does not stop."""
+    return fnbf_proc.run_capped(argv, env, cwd, timeout, YTDLP_MAX_OUT)
 
 
 def _in_dir(path: str, directory: str) -> bool:
