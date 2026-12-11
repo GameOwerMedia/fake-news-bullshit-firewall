@@ -15,6 +15,7 @@ AI Influencer Bullshit Firewall; no code is imported from it.
   fnbf.py validate report.json           schema and verdict-scale rules
   fnbf.py level report.json              BULLSHIT LEVEL and its parts
   fnbf.py render report.json [--lang en|pl] [--out report.md]
+  fnbf.py quote find "<words>" --speaker S [--claimed-source U] [--claimed-date D]   research plan for a QUOTE claim (docs/quotes.md)
   fnbf.py family report.json [--write]   the bf.verdict/1 block for the other tools of the family (docs/shared-rules.md)
   fnbf.py check <url> | --text/--file    fetch a public page (or take pasted text), extract claims, write report.json + report.md
   fnbf.py check <video-url> | --file V  Phase 3: public video or media file -> frames, OCR, transcript, claims, media hints
@@ -231,6 +232,16 @@ def cmd_family(a) -> int:
     return 0
 
 
+def cmd_quote(a) -> int:
+    import fnbf_quote
+    try:
+        plan = fnbf_quote.plan(a.words, a.speaker, a.claimed_source, a.claimed_date)
+    except fnbf_quote.QuoteError as exc:
+        raise CliError(str(exc)) from None
+    print(json.dumps(plan, ensure_ascii=False, indent=1) if a.json else fnbf_quote.render_text(plan))
+    return 0
+
+
 def cmd_check(a) -> int:
     text, media_file = None, None
     if a.file and fnbf_media.is_media_target(file=a.file):
@@ -438,6 +449,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("family", help="the bf.verdict/1 block of a report (--write stores it in the report under \"family\")")
     p.add_argument("report"); p.add_argument("--write", action="store_true", help="store the block in the report (a final report only)")
     p.set_defaults(fn=cmd_family)
+    p = sub.add_parser("quote", help="research plan for a QUOTE claim: where the first record of the words is (offline, nothing is searched)")
+    qsub = p.add_subparsers(dest="quote_cmd", required=True)
+    q = qsub.add_parser("find", help='quote find "<words>" --speaker "<public figure or organisation>" [--claimed-source U] [--claimed-date D]')
+    q.add_argument("words", help="the quoted words, as the claim gives them")
+    q.add_argument("--speaker", required=True, help="the public figure or organisation the words are credited to (a private person's words stay context only)")
+    q.add_argument("--claimed-source", help="the address that carries the quote now (http or https)")
+    q.add_argument("--claimed-date", help="the date the quote is said to date from: YYYY, YYYY-MM or YYYY-MM-DD")
+    q.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_quote)
     p = sub.add_parser("check")
     p.add_argument("url", nargs="?"); p.add_argument("--text"); p.add_argument("--file"); p.add_argument("--title")
     p.add_argument("--type", default="article", choices=fnbf_schema.SUBJECT_TYPES)

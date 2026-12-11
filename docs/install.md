@@ -37,5 +37,5 @@ fnbf --version && fnbf doctor
 fnbf crossexam judges          # two-model cross-check setup, see docs/cross-exam.md
 ```
 
-MCP: the server answers `tools/list` with `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, `research_init`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`, `research_gaps`, `research_status`, `research_next_round`, `gate_check`, `read_public` (17 tools; none for the account check).
+MCP: the server answers `tools/list` with `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, `research_init`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`, `research_gaps`, `research_status`, `research_next_round`, `gate_check`, `read_public`, `find_quote` (18 tools; none for the account check).
 It needs the MCP SDK (`pip install "fnbf[mcp]"`, included by the installer). Tests: `tests/test_install.py` runs every target in a temporary home folder.

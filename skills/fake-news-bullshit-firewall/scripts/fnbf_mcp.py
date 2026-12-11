@@ -12,6 +12,7 @@ Offline tools that give an agent the mechanical parts of a fact check.
   research_gaps / research_status / research_next_round   the research steps on a run folder (fnbf_deep.py)
   gate_check(run, report, strict?, strict_untagged?)   the answer gate on a note or answer written with [S#:e#] ids
   read_public(reader, args)          the public readers (web, feed, github, wikipedia, wikidata, ...)
+  find_quote(words, speaker, claimed_source?, claimed_date?)   the research plan for a QUOTE claim (offline; nothing is searched)
 NOT exposed over MCP, on purpose: the account (username) check, the opt-in third-party reader flag and any tool or
 file path as an argument. Runs are named by an id the server hands out; the server never takes a folder from the caller.
 
@@ -36,6 +37,7 @@ if str(HERE) not in sys.path:
 import fnbf_claims  # noqa: E402
 import fnbf_crossexam  # noqa: E402
 import fnbf_deep  # noqa: E402
+import fnbf_quote  # noqa: E402
 import fnbf_render  # noqa: E402
 import fnbf_schema  # noqa: E402
 
@@ -93,6 +95,13 @@ def crossexam_merge(report: dict, judge_a: dict, judge_b: dict, allow_single_fam
     return out
 
 
+def find_quote(words: str, speaker: str, claimed_source: str = "", claimed_date: str = "") -> dict:
+    try:
+        return {"plan": fnbf_quote.plan(words, speaker, claimed_source or None, claimed_date or None)}
+    except fnbf_quote.QuoteError as exc:
+        return {"error": str(exc)}
+
+
 # The research, gate and reader tools live in fnbf_deep (one place for the CLI and MCP); named here so the table reads plainly.
 research_init, research_plan, research_results = fnbf_deep.mcp_research_init, fnbf_deep.mcp_research_plan, fnbf_deep.mcp_research_results
 research_fetch, research_read, research_evidence = fnbf_deep.mcp_research_fetch, fnbf_deep.mcp_research_read, fnbf_deep.mcp_research_evidence
@@ -141,6 +150,11 @@ TOOLS = (
     ("gate_check", "Answer gate: check a note or answer written with [S#:e#] citations against the run; unsupported sentences are marked, or removed with strict=true. A sentence with no citation, number, date, name or tag is not checked: the header counts it (unchecked_untagged), and strict_untagged=true requires a citation or a tag on every sentence. Entailment is not checked unless judges are used.",
      gate_check, {"type": "object", "properties": {"run": {"type": "string"}, "report": {"type": "string"}, "strict": {"type": "boolean"}, "lang": {"type": "string", "enum": ["auto", "en", "pl"]},
                                                   "strict_untagged": {"type": "boolean", "default": False}}, "required": ["run", "report"]}),
+    ("find_quote", "Research plan for a QUOTE claim: the normalised words with a fingerprint, queries with the exact phrase and with a negation, the order of the search for the "
+     "first record (the speaker's own channel and the full recording, archives and books, parliamentary and court records, then fact-checkers) and the word-for-word comparison step. "
+     "Offline: nothing is searched. The speaker must be a public figure or an organisation.", find_quote,
+     {"type": "object", "properties": {"words": {"type": "string"}, "speaker": {"type": "string"}, "claimed_source": {"type": "string"}, "claimed_date": {"type": "string"}},
+      "required": ["words", "speaker"]}),
     ("read_public", "Read one public source through the guarded fetcher (reader: " + ", ".join(sorted(fnbf_deep.READERS)) + ").",
      read_public, {"type": "object", "properties": {"reader": {"type": "string", "enum": sorted(fnbf_deep.READERS)}, "args": {"type": "array", "items": {"type": "string"}}}, "required": ["reader", "args"]}),
 )
