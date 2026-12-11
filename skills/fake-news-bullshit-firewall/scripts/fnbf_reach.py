@@ -152,6 +152,19 @@ def _utc(now=None) -> str:
     return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_EPOCH_START = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+_EPOCH_HORIZON = 4_102_444_800                   # 2100-01-01T00:00:00Z: the last time a feed or a header may name
+
+
+def _epoch_utc(seconds) -> str | None:
+    """UTC text of a Unix time given as a whole number of seconds after 1970 and before 2100, else None. The range is decided
+    here, by the number, and the date is added to a fixed start: the system's own time functions accept far dates on one system
+    and refuse them on another, so their answer is never what decides whether a number is a time."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 0 < seconds < _EPOCH_HORIZON:
+        return None
+    return _utc(lambda: _EPOCH_START + dt.timedelta(seconds=seconds))
+
+
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
@@ -775,10 +788,9 @@ class Reach:
                 rl[key] = float(v) if "." in v else int(v)
         reset = h.get("x-ratelimit-reset", "")
         if re.fullmatch(r"\d{9,12}", reset):
-            try:
-                rl["reset_utc"] = _utc(lambda: dt.datetime.fromtimestamp(int(reset), dt.timezone.utc))
-            except (OverflowError, OSError, ValueError):     # a value no calendar holds: the header is left out
-                pass
+            when = _epoch_utc(int(reset))                    # a time outside the range the module accepts: the header is left out
+            if when is not None:
+                rl["reset_utc"] = when
         if rl:
             run.rate_limit = rl
 
@@ -1674,7 +1686,7 @@ class Reach:
                 return run.fail(UPSTREAM_BROKEN, "the answer was not an item record").result()
             link = f"https://news.ycombinator.com/item?id={_q(str(d.get('id', target)))}"
             kids = d.get("kids") if isinstance(d.get("kids"), list) else []
-            run.item("hn_item", {"id": _n(d.get("id")), "type": _s(d.get("type"), 20), "by": _s(d.get("by"), 40), "time": _utc(lambda: dt.datetime.fromtimestamp(d["time"], dt.timezone.utc)) if isinstance(d.get("time"), int) and 0 < d["time"] < 4_102_444_800 else None,
+            run.item("hn_item", {"id": _n(d.get("id")), "type": _s(d.get("type"), 20), "by": _s(d.get("by"), 40), "time": _epoch_utc(d.get("time")),
                                  "title": _s(d.get("title")), "url": _s(d.get("url"), 500), "score": _n(d.get("score")), "descendants": _n(d.get("descendants")),
                                  "kids_count": len(kids), "first_kids": [k for k in kids[:10] if isinstance(k, int)], "parent": _n(d.get("parent")),
                                  "dead": _b(d.get("dead")), "deleted": _b(d.get("deleted"))}, link)
@@ -1692,7 +1704,7 @@ class Reach:
             if not isinstance(d, dict) or not d.get("id"):
                 return run.fail(UPSTREAM_BROKEN, "the answer was not a user record").result()
             link = f"https://news.ycombinator.com/user?id={_q(str(d.get('id', target)))}"
-            run.item("hn_user", {"id": _s(d.get("id"), 40), "karma": _n(d.get("karma")), "created": _utc(lambda: dt.datetime.fromtimestamp(d["created"], dt.timezone.utc)) if isinstance(d.get("created"), int) and 0 < d["created"] < 4_102_444_800 else None,
+            run.item("hn_user", {"id": _s(d.get("id"), 40), "karma": _n(d.get("karma")), "created": _epoch_utc(d.get("created")),
                                  "submitted_count": len(d["submitted"]) if isinstance(d.get("submitted"), list) else None}, link)
             run.text("hn_about", strip_tags(str(d.get("about") or ""), 3000), link, 3000)
             return run.result()

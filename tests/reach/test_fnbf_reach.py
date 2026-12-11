@@ -1198,6 +1198,17 @@ def test_a_hostile_hacker_news_record_gives_numbers_or_nothing():
 
 # =============================================================================================== statuses and limits
 
+def test_a_rate_limit_reset_header_is_kept_inside_the_range_the_module_accepts_and_left_out_outside_it():
+    def reset_of(value):
+        net = FakeNet().add("https://hacker-news.firebaseio.com/v0/user/someone.json", 200, b'{"id":"someone","karma":3}',
+                            {"x-ratelimit-reset": value})
+        return (check_envelope(mk(net)[0].hackernews("user", "someone")).get("rate_limit") or {}).get("reset_utc")
+    assert reset_of("1798761600") == "2027-01-01T00:00:00Z"
+    assert reset_of("4102444799") == "2099-12-31T23:59:59Z"        # the last second before 2100
+    assert reset_of("4102444800") is None                          # 2100-01-01: the first one outside
+    assert reset_of("99999999999") is None                         # year 5138: a calendar holds it, the module does not take it
+
+
 def test_a_rate_limit_reset_header_that_no_calendar_holds_is_left_out():
     for reset in ("999999999999", "99999999999", "253402300800"):
         net = FakeNet().add("https://hacker-news.firebaseio.com/v0/user/someone.json", 200, b'{"id":"someone","karma":3}',
@@ -1464,9 +1475,11 @@ def test_a_name_that_does_not_resolve_here_is_not_sent_either(monkeypatch):
     import socket
     import fnbf_netguard
 
-    def nxdomain(host, port, *a, **k):
-        raise socket.gaierror(-2, "Name or service not known")
-    monkeypatch.setattr(fnbf_netguard, "_getaddrinfo", nxdomain)
+    def not_answered(host, port, *a, **k):
+        # A lookup that could not be completed. It is not "no such name" (socket.EAI_NONAME, whose number differs from system to
+        # system): that failure is the one the archive lookup is made for, a dead site, and it is sent on by design.
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    monkeypatch.setattr(fnbf_netguard, "_getaddrinfo", not_answered)
     net = FakeNet()
     res = check_envelope(mk(net)[0].archive_availability("https://nowhere.example.com/"))
     assert res["status"] == "REFUSED_BY_GUARD" and "cannot be resolved" in res["error"]["message"] and net.calls == []

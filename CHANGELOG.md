@@ -196,6 +196,9 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
     the name does not resolve; a malformed address or another scheme is `BAD_INPUT`.
   - yt-dlp is ended while it runs once its output passes the limit (a new small module, `fnbf_proc.py`), so it cannot fill the disk until its time limit.
   - A quote may begin or end beside an en dash or an em dash (they separate words); every look-alike of an apostrophe or hyphen still joins the word.
+- A Unix time read from a rate-limit header or from a feed (`reset_utc`, the time of a Hacker News item, the creation time of a Hacker News user) is accepted by its range: a whole number of
+  seconds after 1970 and before 2100, converted without the system's own date functions. Before, a far-future header such as `99999999999` was left out on Windows only, because Windows
+  refuses dates past the year 3000 while Linux and macOS hold them; now it is left out on every system.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is
