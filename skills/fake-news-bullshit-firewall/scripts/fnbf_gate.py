@@ -238,8 +238,47 @@ _CITE_BAD = re.compile(r"\[\s*(?:S\d+|e\d+)\b[^\]\[]{0,25}\]")
 _TAG = re.compile(r"^\s*\[\s*(opinion|summary|non-?factual|nf|opinia|podsumowanie|komentarz)\s*\]\s*:?\s*", re.IGNORECASE)
 _TAG_LINE = re.compile(r"^\s*\[\s*(opinion|summary|non-?factual|nf|opinia|podsumowanie|komentarz)\s*\]\s*:?\s*$", re.IGNORECASE)
 _LIST_PREFIX = re.compile(r"^(\s*(?:[-*+\u2022]|\d{1,3}[.)])\s+)")
-_WRAPPERS = " \t\"'()[]{}«»“”‘’„"      # quotes and brackets around a whole sentence
+_WRAPPERS = " \t\"'()[]{}«»“”‘’„「」『』"      # quotes and brackets around a whole sentence
+_Q_OPEN = "\"'“‘«„‟「『"      # opening quotes
+_Q_CLOSE = "\"'”’»」』"                 # closing quotes
+_BRACKET_OPEN = {")": "(", "]": "[", "}": "{"}                  # closing bracket -> its opener
+_DQ = "\"“”„‟«»"                 # every double quote
+_SQ = re.compile(r"(?<!\w)['‘’]|['‘’](?!\w)")   # a single quote that is not an apostrophe inside a word
 _ABSTAIN = re.compile(r"not found in the fetched sources|nie znaleziono w pobranych (?:\u017ar\u00f3d\u0142ach|zrodlach)", re.IGNORECASE)
+
+
+def is_question(text: str) -> bool:
+    """True when the sentence itself is a question: its own last character, after the closing quotes and brackets that wrap it
+    are taken off, is "?", and those wrappers open at the start of the sentence, so the sentence is the question. A question
+    mark inside a quotation the sentence reports (Smith said "why?") is no question of the sentence. When unsure: False."""
+    s = text.strip()
+    closers, i = [], len(s)
+    while i > 0 and (s[i - 1] in _Q_CLOSE or s[i - 1] in _BRACKET_OPEN or s[i - 1].isspace()):
+        if not s[i - 1].isspace():
+            closers.append(s[i - 1])
+        i -= 1
+    if i == 0 or s[i - 1] != "?":
+        return False
+    end, pos, openers = i - 1, 0, []
+    while len(openers) < len(closers) and pos < end:             # the wrappers must open at the start, in the mirror order
+        ch = s[pos]
+        if ch.isspace():
+            pos += 1
+        elif ch in _Q_OPEN or ch in _BRACKET_OPEN.values():
+            openers.append(ch)
+            pos += 1
+        else:
+            break
+    if len(openers) != len(closers):
+        return False
+    for o, c in zip(openers, closers):
+        if (o != _BRACKET_OPEN[c]) if c in _BRACKET_OPEN else (o not in _Q_OPEN):
+            return False
+    inner = s[pos:end]
+    dq, sq = sum(inner.count(c) for c in _DQ), len(_SQ.findall(inner))
+    if dq % 2 or sq % 2 or (dq and any(o in _DQ for o in openers)) or (sq and any(o in "'‘" for o in openers)):
+        return False                                             # another quotation inside: the wrapper is not the sentence's own
+    return all(inner.count(a) == inner.count(b) for a, b in (("(", ")"), ("[", "]"), ("{", "}"), ("「", "」"), ("『", "』")))
 
 
 def _strip_markdown(s: str) -> str:
@@ -435,13 +474,22 @@ def number_tokens(text: str) -> list[str]:
     return out
 
 
+def read_view(text: str) -> str:
+    """The one view in which a sentence and a span are compared: invisible format characters (category Cf: zero-width space,
+    word joiner, soft hyphen, ...) removed, then the shared normalisation (full-width digits folded, number characters kept as
+    written). A number is the same number in both texts only when it reads the same here."""
+    if not text.isascii():
+        text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return normalize(text)
+
+
 def analysis_text(raw: str) -> str:
     """Sentence text for anchor extraction: citations, tags and markdown removed, normalised."""
     t = _CITE.sub(" ", raw)
     t = _CITE_BAD.sub(" ", t)
     t = _TAG.sub("", t)
     t = _strip_markdown(t)
-    return normalize(t)
+    return read_view(t)
 
 
 # --------------------------------------------------------------------------- G5: anchors
@@ -879,6 +927,7 @@ def extract_anchors(sentence_text: str, lang: str) -> dict:
 
 def check_anchors(sent_text: str, span_text: str, lang: str, min_overlap: float = MIN_OVERLAP) -> list[str]:
     """Reasons the sentence is not anchored in the span (empty list = anchored)."""
+    sent_text, span_text = read_view(sent_text), read_view(span_text)      # one view for both: the same number reads the same
     sa = extract_anchors(sent_text, lang)
     pa = extract_anchors(span_text, lang)
     why: list[str] = []
@@ -1110,7 +1159,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)
     if tag and has_digit_anchor:
         res["flags"].append(f"tag {tag} ignored: the sentence contains a number or a date")
-    if core.endswith("?") and not has_digit_anchor and not cites:
+    if is_question(clean) and not has_digit_anchor and not has_name and not cites:
         return dict(res, label="NON-FACTUAL", reason="question", checked=False)
     factual = bool(cites or bad or has_digit_anchor or has_name or strict_untagged)
     if not factual:
