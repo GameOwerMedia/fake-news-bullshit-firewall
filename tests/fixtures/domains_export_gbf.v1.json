@@ -78,7 +78,7 @@
   ]
  },
  "handles_in": [
-  "follow @fictional_coach and @fictional_coach and a@example.com and @other_one"
+  "follow @fictional_coach and @fictional_coach and a\u0040example.com and @other_one"
  ],
  "handles": [
   "fictional_coach",

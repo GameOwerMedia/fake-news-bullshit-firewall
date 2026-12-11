@@ -55,7 +55,7 @@ sha256 over the LF form of each file. "version" is the `SOURCE_VERSION` of a mod
 | `tests/test_guru_shot.py` | test | guru | - | `6980515d5366a4697b5ccbe0d14a8a2df7b2bd5e4eca6fab21abaaff189aae1f` | `1fb21e1475d96d381104e0821f7cd056d1929b92dfdb40ec8703848701d7d8d2` |
 | `tests/test_guru_testimonials.py` | test | guru | - | `604e1219f38ce24968dce1201f0a763f1240f01b25f01ba135dba18817f18448` | `60465cc5239408269905d1b0c44ecd610aa2d4937a6eab9ff3cf1e97507c7b17` |
 | `tests/make_shots.py` | support | guru | - | `16b9aef10b5f2e3614d38aff3700ac032f541021b1512f7dc4d85f5e9e5bc799` | `16b9aef10b5f2e3614d38aff3700ac032f541021b1512f7dc4d85f5e9e5bc799` |
-| `tests/fixtures/domains_export_gbf.v1.json` | fixture | guru | - | `d38b7fc7573197f2f1d18e7fab6df42aa288c55b67415d980ce26d63d5216630` | `d38b7fc7573197f2f1d18e7fab6df42aa288c55b67415d980ce26d63d5216630` |
+| `tests/fixtures/domains_export_gbf.v1.json` | fixture | guru | - | `ec42ad6041f51264ce62d6451c148ab3850d72175914eb26c1dcae9ce3623941` | `ec42ad6041f51264ce62d6451c148ab3850d72175914eb26c1dcae9ce3623941` |
 | `tests/fixtures/money_golden.v1.json` | fixture | guru | - | `c8a4cf041f2797df4341b69946fc99aa5a6cb907210c51f68284cc42d4cbb552` | `c8a4cf041f2797df4341b69946fc99aa5a6cb907210c51f68284cc42d4cbb552` |
 | `skills/fake-news-bullshit-firewall/scripts/fnbf_trend.py` | code | trend | source v1 | `217b0b8f41e6ae3b22102759e4bec262973182cd335bda1232896b8ae38ea4bb` | `53bab3b88aa726c80038f4dfd42f0824697fd3aaf83773c1f67cec220a1ce99c` |
 | `skills/fake-news-bullshit-firewall/scripts/rules/trend.json` | rules | trend | rules v1 | `095348efafa8535f43722f710bda26d07944df0daf5817431f8e46ff9d20b313` | `095348efafa8535f43722f710bda26d07944df0daf5817431f8e46ff9d20b313` |
