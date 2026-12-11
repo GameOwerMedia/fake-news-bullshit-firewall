@@ -42,7 +42,7 @@ does not prove that no such account exists anywhere.
 | `EXISTS` | The site answered with its own positive marker for this exact name. Status 200 alone is never enough. |
 | `NOT_FOUND` | The site gave its documented absence signal. |
 | `INVALID_NAME` | The name cannot exist there (it fails the whole of the site's name rule, or would change the host of the address). No request is made. |
-| `BLOCKED` | 401, 403, 407, 429, 451, 999, a redirect to a login page (also `login.php`), a page, or a JSON answer, that asks the visitor to sign in (a positive marker that compares the name still counts), a consent wall or a challenge page. Never read as absence. |
+| `BLOCKED` | 401, 403, 407, 429, 451, 999, a redirect to a login page (also `login.php`), a page, or a JSON answer (any key, nested lists included), that asks the visitor to sign in, whatever the markers say, a consent wall or a challenge page. Never read as absence. |
 | `UNKNOWN` | Anything else: timeout, 5xx, odd page, conflicting signals, no positive marker, a redirect to the front page, to another page of the site or to the same page with another query, an empty JSON answer that is not the documented empty list, a refused address, or "cannot be checked without login" (with the reason). |
 
 Exit codes: 0 every site gave a definite state; 3 a report was produced but some site was `BLOCKED` or `UNKNOWN`; 2 refused or bad usage; 4 internal error.
@@ -53,6 +53,10 @@ The rules in `data/fnbf_handles_rules.json` are our own, written from observatio
 of another project was copied (see NOTICE). They are pinned to the release and never downloaded at run time. A rule was shipped only after
 a by-hand self-test (a name that certainly exists gave `EXISTS`, a random name gave `NOT_FOUND`); that proves the rule was right on the
 date shown, from one network address, and nothing about later. `fnbf.py handle doctor` warns when a rule is older than 180 days.
+
+A rule whose positive marker only says that something is there (a field exists or is not empty, or a text appears) without comparing the name that was
+asked about is refused when the rules are loaded, also inside `any_of` and `all_of`, unless another member of the same `all_of` group compares the name.
+A marker that compares the name is tested before any other test of the marker returns.
 
 ### Checkable (17)
 

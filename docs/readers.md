@@ -67,7 +67,10 @@ answer the same tomorrow.
   unverified one in the table. The availability call is an API and is not checked against robots.txt; the capture is a page, so the robots.txt of
   the archive is read before it, and an address that the guard refuses by its text is not sent to the archive service either (`REFUSED_BY_GUARD`).
   The name is resolved once, by the guard's fetcher module (this module opens no sockets), before it is handed over: when any address it gives
-  is not public, or the name does not resolve, the address is not sent (`REFUSED_BY_GUARD`); a malformed address or another scheme is `BAD_INPUT`.
+  is not public, or the lookup could not be completed (a timeout, a server failure, an empty answer), the address is not sent (`REFUSED_BY_GUARD`);
+  a malformed address (a host name that cannot be encoded included) or another scheme is `BAD_INPUT`. One case is let through, and only for the
+  archive: a name that definitely does not exist (NXDOMAIN), because the archive may hold a capture of a site that has gone. Such a name is
+  never fetched directly and never sent to the reading proxy. The reading proxy has a deadline of its own, not what the direct read left over.
 - **YouTube** needs yt-dlp, which you install yourself. It is found by absolute path only (`FNBF_YTDLP`, or an absolute directory in `PATH`;
   the current directory is never searched), is never installed automatically, and runs with `--ignore-config --no-cache-dir --no-playlist
   --skip-download --proxy ""`, in a fresh temporary folder, with a minimal environment (no keys, no proxy variables; the empty `--proxy` also
@@ -83,7 +86,7 @@ answer the same tomorrow.
 
 | Reader | Sent, to whom |
 |---|---|
-| `web`, `feed` | One GET (at most 6 per call, including robots.txt and redirects) to the page's host. When the answer came from another address than the one asked for (a redirect to another path or host), robots.txt of that address is read too, and the body is dropped if it says no. |
+| `web`, `feed` | One GET (at most 6 per call, including robots.txt and redirects) to the page's host. A redirect is walked one hop at a time: before a hop is requested its target passes the address guard, the https-to-http rule (a downgrade is refused, whatever the case of the scheme) and the robots.txt of its own scheme and host, and a refused target is never requested. A redirect to a scheme that is not http or https, or to an address with credentials, is `BAD_INPUT` (exit 2). The robots.txt request and every hop of one page share one 60 s deadline. A robots.txt that is longer than the read limit is `ROBOTS_UNCHECKED`: its rules are not guessed. A feed does not leave its host. |
 | `github` | api.github.com, anonymous. |
 | `wikipedia`, `wikidata` | The language edition's wikipedia.org and wikidata.org. |
 | `mastodon`, `activitypub` | The instance you name. |
@@ -106,7 +109,7 @@ Answers are classified from the body, not from the status alone: a 404 or a Blue
 site root or to a login path (also `login.php`) is a failure, not a successful read; a truncated body never yields `NOT_FOUND` on a phrase it could not see all of.
 A page is a login or bot-check wall by what it says (its title and visible text), never because a redirect led to it or because a script or class name contains `captcha`:
 a long page is refused only when its title is a bot-check title ("Access Denied", "Captcha | Example") or its title or first 600 characters carry a sign-in or bot-check sentence;
-a title that merely contains the phrase inside an article title is no block. What comes from outside is made plain before it is
+a title that merely contains the phrase inside an article title is no block. The title counts wherever it sits in the document, text inside `noscript` counts as visible text, and a 404 or 410 stays `NOT_FOUND` unless its visible text carries a strong block phrase. What comes from outside is made plain before it is
 returned: counts are integers or left out, flags are booleans or left out, every string is cleaned and capped at 500 characters, and a source address carries
 no space, line break or angle bracket (they are percent-encoded), so it cannot end the header of a data block.
 

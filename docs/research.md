@@ -119,8 +119,10 @@ How the gate reads some inputs, so that its verdicts are not a surprise:
   is kept, never both; if you mean 5 June, write `5 June 2024` or `05.06.2024`.
 - **Numbers.** One reading per language: in English `.` is the decimal point and `,` groups thousands (`1.234` is 1.234, `1,234` is
   1234); in Polish the reverse. A figure that looks like a number but cannot be parsed (`1.234.56`) is an anchor that nothing can match.
-  A number written as one character (`½`, `²`, `⑩`) is a number like any other for the gate (`1½` is 1.5, `10⁸` is read as 108, so it does
-  not pass for `10`); the quote check still keeps `1²` apart from `12`.
+  A number written with a number character (`½`, `²`, `⑩`, `Ⅳ`, as in `CO₂`, `m²`, `U²³⁸`) makes the sentence factual and is compared as one
+  token, exactly as written and never folded to other digits: `10⁸` is not in a span that says `108`, `2` is not found inside `2024`, and
+  `5 m²` is not `5 m2`. A sentence that carries such a token the span does not carry is UNSUPPORTED. Surrounding quotes and brackets are
+  stripped before the length of a sentence is counted, so a short quoted or bracketed sentence is checked like any other.
   `K` after a number is kelvin, `‰` is per mille (not percent), `hundred` scales the number before it.
 - **Names.** A prefix match of a name needs at least five shared letters and a length difference of at most two (`Mark` does not match
   `market`). Zero-width and other format characters inside a name are removed before matching, so `Ac<ZWSP>me` is `Acme`; bidirectional

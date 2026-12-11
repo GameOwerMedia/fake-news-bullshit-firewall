@@ -38,6 +38,15 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   sentences.
 
 ### Fixed
+- Answer gate: a number written with a number character (`½`, `²`, `⑩`, `Ⅳ`, as in `CO₂`, `m²`, `U²³⁸`) makes the sentence factual and is compared as one token, exactly as written
+  (after NFC only): `10⁸` no longer matches `108` and `2` no longer matches inside `2024`. A short sentence in quotes or brackets, or a quoted question, is read as the sentence inside.
+- Account check: a sign-in message anywhere in a JSON answer (any key, nested lists) or a redirect to a sign-in path is `LOGIN_REQUIRED` whatever the markers say; a
+  positive marker that does not compare the asked name is refused when the rules are loaded; a name-comparing marker is tested before any other test returns. The Telegram rule now also needs the name in the page.
+- Readers: every redirect hop of a page and of a feed is checked (address rules, https to http in any case of the scheme, the robots.txt of its own scheme and host) before it is requested; a redirect to an unsupported scheme or to an address with credentials is `BAD_INPUT`; one 60 s deadline covers the robots.txt request and all hops of a page, and the reading proxy has a deadline of its own.
+- A robots.txt cut at the read limit is `ROBOTS_UNCHECKED` (its rules are not guessed); one that could not be read because the deadline of the page ran out is not remembered for the next page of that host.
+- Address guard: a lookup that could not be completed (timeout, server failure, empty answer) is refused; only a name that definitely does not exist may still be asked of the Internet Archive, never fetched directly or sent to the reading proxy. A host name that cannot be encoded, or a URL with a space, is a malformed URL on every path.
+- Block pages: text inside `noscript` is visible text, a script file name never makes a page a bot check, a 404 stays `NOT_FOUND`, and a bot-check title counts wherever the title sits.
+- The size check of an outside tool after its exit covers stderr as well as stdout; the store and the gate read regular files only (a pipe, a device or a folder is refused).
 - The help of `research evidence --items` says it takes a path to a JSON file (passing the JSON inline gave "cannot read").
 - The OCR stage reports a failed stage instead of "no text": the worker names every frame that raised or came back empty with an engine warning, the time
   budget scales with the number of keyframes (150 s per frame, 600 s to 3 h, `FNBF_OCR_SECONDS_PER_FRAME`), and the report carries `media.stages.ocr` and a
