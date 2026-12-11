@@ -20,6 +20,8 @@ check. Examples are fictional.
 | SATIRE_AS_NEWS | Satire or parody presented, or taken, as news | Check the outlet's about page and the first appearance |
 | HEADLINE_MISMATCH | The headline claims more than the body supports | Compare the headline's claim with the body and with the primary source |
 | SELECTIVE_OMISSION | Relevant facts left out of an otherwise accurate account | List what a complete account would include and whether the sources had it |
+| SYNTHETIC_MEDIA | Media made or substantially changed by AI and shown as a real recording of a real event | Find the real event's own record (the outlet, the agency, the person's channel), the earliest copy and any content credentials; a signal from a detector is only a lead. Set after verification, and `validate` accepts it only with an evidence entry that REFUTES the item or comes from a PRIMARY source |
+| FAKE_SCREENSHOT | A screenshot of a post, message or page that never existed in that form | Look for the original at the claimed address and in archives, compare the layout and the date format with the platform of the claimed day, and ask the named account or outlet (`fnbf.py screenshot` lists hints for this; they are never a finding). Set after verification; same evidence rule as SYNTHETIC_MEDIA |
 
 ## A worked pair (fictional)
 
@@ -27,6 +29,9 @@ Post: "Mayor Roe said: we will close every school in the district by 2027."
 Transcript: "Rumours say we will close every school in the district by 2027. That is false."
 The words exist; the claim made ("the mayor said the town will close the schools") is FALSE. Flag:
 OUT_OF_CONTEXT_QUOTE. Check results: quote FAIL, context FAIL. This is exactly the case `examples/sample-report.json` records.
+
+Both new codes are the analyst's decision after the check. A tool result (an `ai_signals` entry, a screenshot hint, a content-credential
+line) is a lead and never sets them.
 
 ## Not a manipulation pattern
 

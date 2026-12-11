@@ -15,6 +15,7 @@ AI Influencer Bullshit Firewall; no code is imported from it.
   fnbf.py validate report.json           schema and verdict-scale rules
   fnbf.py level report.json              BULLSHIT LEVEL and its parts
   fnbf.py render report.json [--lang en|pl] [--out report.md]
+  fnbf.py family report.json [--write]   the bf.verdict/1 block for the other tools of the family (docs/shared-rules.md)
   fnbf.py check <url> | --text/--file    fetch a public page (or take pasted text), extract claims, write report.json + report.md
   fnbf.py check <video-url> | --file V  Phase 3: public video or media file -> frames, OCR, transcript, claims, media hints
   fnbf.py evidence report.json [--providers a,b]   Phase 2: leads from search providers (docs/evidence.md)
@@ -214,6 +215,22 @@ def cmd_render(a) -> int:
     return 0
 
 
+def cmd_family(a) -> int:
+    rep = _load(a.report)
+    rep.pop("family", None)   # the block is derived: it is computed from the report without an older copy of itself
+    errs = fnbf_schema.validate(rep, final=a.write)
+    if errs:
+        raise CliError(f"{a.report} is not a {'final ' if a.write else ''}valid report ({len(errs)} problems; run: fnbf.py validate {'--final ' if a.write else ''}{a.report}): {errs[0]}")
+    block = fnbf_schema.family_block(rep, version=__version__)
+    if a.write:
+        rep["family"] = block
+        Path(a.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"family block written to {a.report} (level {block['level']} / {block['max']}, status {block['status']})")
+        return 0
+    print(json.dumps(block, ensure_ascii=False, indent=1))
+    return 0
+
+
 def cmd_check(a) -> int:
     text, media_file = None, None
     if a.file and fnbf_media.is_media_target(file=a.file):
@@ -264,7 +281,16 @@ def cmd_check(a) -> int:
     return out["exit"]
 
 
+def _refresh_family(rep: dict) -> None:
+    """A stored family block describes the report as it was: after a change it is rewritten when the report is final, else dropped."""
+    if "family" in rep:
+        rep.pop("family")
+        if not fnbf_schema.validate(rep, final=True):
+            rep["family"] = fnbf_schema.family_block(rep, version=__version__)
+
+
 def _save(path, rep, lang="en"):
+    _refresh_family(rep)
     Path(path).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     md = Path(path).with_name("report.md") if Path(path).name == "report.json" else Path(path).with_suffix(".md")
     md.write_text(fnbf_render.render_markdown(rep, lang), encoding="utf-8")
@@ -409,6 +435,9 @@ def main(argv=None) -> int:
     p.add_argument("report"); p.add_argument("--lang", default="en", choices=sorted(fnbf_render.LABELS))
     p.add_argument("--out"); p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_render)
+    p = sub.add_parser("family", help="the bf.verdict/1 block of a report (--write stores it in the report under \"family\")")
+    p.add_argument("report"); p.add_argument("--write", action="store_true", help="store the block in the report (a final report only)")
+    p.set_defaults(fn=cmd_family)
     p = sub.add_parser("check")
     p.add_argument("url", nargs="?"); p.add_argument("--text"); p.add_argument("--file"); p.add_argument("--title")
     p.add_argument("--type", default="article", choices=fnbf_schema.SUBJECT_TYPES)

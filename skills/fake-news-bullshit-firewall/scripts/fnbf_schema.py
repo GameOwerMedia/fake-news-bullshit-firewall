@@ -12,6 +12,9 @@ Layout follows the sibling projects' pattern of a machine-readable report next t
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
+import json
+import math
 import re
 import urllib.parse
 
@@ -31,9 +34,16 @@ CONFIDENCE = ("LOW", "MEDIUM", "HIGH")
 SOURCE_TYPES = ("PRIMARY", "SECONDARY", "FACT_CHECK", "TERTIARY", "SOCIAL")
 STANCES = ("SUPPORTS", "REFUTES", "CONTEXT", "NEUTRAL")
 CHECK_KEYS = ("quote", "numbers", "dates", "context", "media")
+# Optional checks: they are never in a new claim skeleton and never required. `spread` holds the trend (spread) check
+# of fnbf_trend, `screenshot` the screenshot hints of fnbf_screenshot. Reports written before 0.4.0 simply do not have them.
+OPTIONAL_CHECK_KEYS = ("spread", "screenshot")
+ALL_CHECK_KEYS = CHECK_KEYS + OPTIONAL_CHECK_KEYS
+SPREAD_BANDS = ("ORGANIC_LIKELY", "MIXED", "PUSHED_LIKELY")
+SIGNAL_MODALITIES = ("text", "media")
 CHECK_STATUS = ("PASS", "FAIL", "PARTIAL", "NOT_RUN", "N/A")
 SUBJECT_TYPES = ("article", "post", "video", "image", "audio", "statement", "other")
 IFCN = ("yes", "no", "unknown")
+MAX_LEVEL_FAMILY = 999   # the family scale; fnbf_render.MAX_LEVEL says the same (a test keeps them equal)
 
 MANIPULATION = {
     "OUT_OF_CONTEXT_QUOTE": "a real quote stripped of the context that changes its meaning",
@@ -51,7 +61,12 @@ MANIPULATION = {
     "SATIRE_AS_NEWS": "satire or parody presented, or taken, as news",
     "HEADLINE_MISMATCH": "the headline claims more than the body supports",
     "SELECTIVE_OMISSION": "relevant facts left out of an otherwise accurate account",
+    "SYNTHETIC_MEDIA": "media made or substantially changed by AI and shown as a real recording of a real event",
+    "FAKE_SCREENSHOT": "a screenshot of a post, message or page that never existed in that form",
 }
+# Set by the analyst after verification, never by a tool: a hint or a signal is not enough. validate() accepts these codes only
+# together with at least one evidence entry that REFUTES the item or comes from a PRIMARY source.
+VERIFIED_ONLY = ("SYNTHETIC_MEDIA", "FAKE_SCREENSHOT")
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
@@ -148,6 +163,8 @@ def validate(report, final: bool = False) -> list[str]:
         errs += _claim_errors(c, f"claims[{n}]", ids)
         if final and isinstance(c, dict) and c.get("verdict") == "UNCHECKED":
             errs.append(f"claims[{n}]: UNCHECKED is a draft state; research the claim or mark it UNVERIFIABLE with what was tried")
+    if "family" in report and not errs:
+        errs += _family_errors(report)
     return errs
 
 
@@ -220,13 +237,22 @@ def _claim_errors(c, where: str, ids: set) -> list[str]:
         e.append(f"{where}.checks must be an object")
     else:
         for key, val in checks.items():
-            if key not in CHECK_KEYS:
-                e.append(f"{where}.checks.{key} is not one of {', '.join(CHECK_KEYS)}")
+            if key not in ALL_CHECK_KEYS:
+                e.append(f"{where}.checks.{key} is not one of {', '.join(ALL_CHECK_KEYS)}")
             elif not isinstance(val, dict) or val.get("status") not in CHECK_STATUS:
                 e.append(f"{where}.checks.{key}.status must be one of {', '.join(CHECK_STATUS)}")
+            elif key == "spread" and val.get("band") is not None and val["band"] not in SPREAD_BANDS:
+                e.append(f"{where}.checks.spread.band must be one of {', '.join(SPREAD_BANDS)} when given")
+            elif key == "screenshot" and val.get("hints") is not None and not isinstance(val["hints"], list):
+                e.append(f"{where}.checks.screenshot.hints must be a list when given")
     man = c.get("manipulation", [])
-    if not isinstance(man, list) or any(m not in MANIPULATION for m in man):
+    if not isinstance(man, list) or any(not isinstance(m, str) or m not in MANIPULATION for m in man):
         e.append(f"{where}.manipulation must be a list of known codes")
+    else:
+        backed = any(isinstance(x, dict) and (x.get("stance") == "REFUTES" or x.get("source_type") == "PRIMARY") for x in ev)
+        for m in man:
+            if m in VERIFIED_ONLY and not backed:
+                e.append(f"{where}: {m} is set after verification; it needs at least one evidence entry that REFUTES the item or comes from a PRIMARY source")
     for k, fc in enumerate(c.get("fact_checkers", []) or []):
         w = f"{where}.fact_checkers[{k}]"
         if not isinstance(fc, dict) or not fc.get("org") or not _is_http(fc.get("url")):
@@ -239,6 +265,12 @@ def _claim_errors(c, where: str, ids: set) -> list[str]:
             e.append(f"{w} needs a signal")
         elif "verdict" in sig or "label" in sig:
             e.append(f"{w}: AI signals are evidence; they carry no verdict or label")
+        else:
+            conf = sig.get("confidence")
+            if conf is not None and (isinstance(conf, bool) or not isinstance(conf, (int, float)) or not 0 <= conf <= 1):
+                e.append(f"{w}.confidence must be a number from 0 to 1 when given")
+            if sig.get("modality") is not None and sig["modality"] not in SIGNAL_MODALITIES:
+                e.append(f"{w}.modality must be one of {', '.join(SIGNAL_MODALITIES)} (or null) when given")
     return e
 
 
@@ -257,3 +289,158 @@ def _evidence_errors(item, where: str) -> list[str]:
     if item.get("published") and not _is_date(item["published"]):
         e.append(f"{where}.published must be YYYY-MM-DD when given")
     return e
+
+
+# --------------------------------------------------------------------------- the family block (bf.verdict/1)
+#
+# A projection of a finished report for the other tools of the Bullshit Firewall family (see docs/shared-rules.md). It adds nothing to the
+# level and takes nothing from it: the level is still computed by fnbf_render.level(). `family_block` is derived data; the report
+# stays the source of truth, and validate() refuses a stored block that no longer matches its report.
+
+FAMILY_SCHEMA = "bf.verdict/1"
+FAMILY_FIREWALL = "fnbf"
+FAMILY_STATUS = ("OK", "PARTIAL", "BLOCKED_BY_SITE", "UNREACHABLE", "SKIPPED")
+_FAMILY_SUBJECT = {"article": "post", "post": "post", "video": "video", "audio": "video", "image": "other", "statement": "claim", "other": "other"}
+_UNREAD = re.compile(r"^The page could not be read: ([A-Z_]+)")
+_FAMILY_UNREAD_STATUS = {"BLOCKED_BY_SITE": "BLOCKED_BY_SITE", "DISALLOWED_BY_ROBOTS": "BLOCKED_BY_SITE",
+                         "UNREACHABLE": "UNREACHABLE", "ROBOTS_UNCHECKED": "UNREACHABLE"}
+EXCERPT_MAX = 300
+
+
+def _family_version(version):
+    if version:
+        return str(version)
+    import fnbf   # the one place the version lives; imported late because fnbf imports this module
+    return fnbf.__version__
+
+
+def _family_ref(report: dict) -> str:
+    subj = report.get("subject") or {}
+    if subj.get("url"):
+        return str(subj["url"])
+    sha = ((report.get("media") or {}).get("file") or {}).get("sha256")
+    if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{64}", sha):
+        return sha.lower()
+    basis = json.dumps([subj.get("title", ""), [c.get("text", "") for c in report.get("claims", []) if isinstance(c, dict)]], ensure_ascii=False)
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()
+
+
+def _family_evidence(ev) -> list:
+    out = []
+    for x in ev or []:
+        if isinstance(x, dict):
+            out.append({"url": x.get("url", ""), "source_type": x.get("source_type"), "stance": x.get("stance"),
+                        "accessed": x.get("accessed", ""), "excerpt": str(x.get("excerpt") or "")[:EXCERPT_MAX]})
+    return out
+
+
+def _family_parts(lv: dict, claims: dict) -> list:
+    """One part per judged, checked claim. The points are that claim's share of the level (weight x (verdict + manipulation points)),
+    rounded so that they add up to the level exactly (largest remainder); `max` is the share the claim would have at 1000 points."""
+    rows = lv["parts"]
+    den = sum(r["weight"] for r in rows)
+    if not den:
+        return []
+    raw = [MAX_LEVEL_FAMILY * r["weight"] * (r["points"] + r["manipulation_points"]) / (1000 * den) for r in rows]
+    pts = [math.floor(x) for x in raw]
+    short = lv["level"] - sum(pts)
+    for i in sorted(range(len(rows)), key=lambda i: (-(raw[i] - pts[i]), i))[:max(0, short)]:
+        pts[i] += 1
+    parts = []
+    for r, pt in zip(rows, pts):
+        c = claims.get(r["id"]) or {}
+        ev = [f"{x.get('url', '')} ({x.get('source_type')}/{x.get('stance')})" for x in (c.get("evidence") or []) if isinstance(x, dict)]
+        parts.append({"key": str(r["id"]), "part": f"claim {r['id']}: {r['verdict']}, weight {r['weight']}"
+                      + (f", +{r['manipulation_points']} for manipulation flags" if r["manipulation_points"] else ""),
+                      "points": pt, "max": math.ceil(MAX_LEVEL_FAMILY * r["weight"] / den), "evidence": ev})
+    return parts
+
+
+def _family_signals(report: dict) -> list:
+    out = []
+
+    def add(sig, modality):
+        conf = sig.get("confidence")
+        out.append({"kind": str(sig.get("signal") or sig.get("kind") or "signal"),
+                    "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 1 else None,
+                    "modality": sig.get("modality") if sig.get("modality") in SIGNAL_MODALITIES else modality,
+                    "evidence": [str(x) for x in (sig.get("evidence") or []) if isinstance(x, (str, int, float))][:10] or [str(sig.get("tool") or "")][:1],
+                    "note": str(sig.get("note") or "")})
+    for sig in (report.get("media") or {}).get("ai_signals") or []:
+        if isinstance(sig, dict):
+            add(sig, "media")
+    for c in report.get("claims", []):
+        if not isinstance(c, dict):
+            continue
+        for sig in c.get("ai_signals") or []:
+            if isinstance(sig, dict):
+                add(sig, None)
+        spread = (c.get("checks") or {}).get("spread")
+        if isinstance(spread, dict) and spread.get("band") in SPREAD_BANDS:
+            conf = spread.get("confidence")
+            out.append({"kind": "SPREAD_" + spread["band"],
+                        "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 1 else None,
+                        "modality": "text", "evidence": [f"claim {c.get('id')}"],
+                        "note": "context only: a pushed claim can still be true, so the spread adds 0 points"})
+        shot = (c.get("checks") or {}).get("screenshot")
+        if isinstance(shot, dict):
+            for h in shot.get("hints") or []:
+                if isinstance(h, dict) and h.get("kind"):
+                    conf = h.get("confidence")
+                    out.append({"kind": "SCREENSHOT_" + str(h["kind"]).upper(),
+                                "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 1 else None,
+                                "modality": "media", "evidence": [f"claim {c.get('id')}"],
+                                "note": "a hint for a human, never a finding: " + str(h.get("note") or "")[:200]})
+    return out
+
+
+def family_block(report: dict, version: str | None = None) -> dict:
+    """The bf.verdict/1 projection of a report (docs/shared-rules.md). Raises ValueError when the report has no valid centrality
+    (validate first). Never contains a secret, an address of the author or personal data that the report itself does not hold."""
+    import fnbf_render   # late: fnbf_render imports this module
+    lv = fnbf_render.level(report)
+    claims = {c.get("id"): c for c in report.get("claims", []) if isinstance(c, dict)}
+    subj = report.get("subject") or {}
+    m = _UNREAD.match(str(report.get("scope_note") or ""))
+    if m:
+        status = _FAMILY_UNREAD_STATUS.get(m.group(1), "SKIPPED")
+    elif lv["fact_claims"] and lv["checked"] and lv["unreachable"] == lv["checked"]:
+        status = "UNREACHABLE"
+    elif lv["fact_claims"] == 0:
+        status = "SKIPPED"
+    else:
+        status = "OK" if not lv["unchecked"] else "PARTIAL"
+    findings = []
+    for c in report.get("claims", []):
+        if not isinstance(c, dict):
+            continue
+        judged = is_judged(c) and c.get("verdict") not in ("UNCHECKED", "NOT_A_CLAIM")
+        why = str(c.get("rationale") or "")
+        flags = sorted(set(c.get("manipulation") or []))
+        if flags:
+            why = (why + " " if why else "") + "Manipulation flags: " + ", ".join(flags) + "."
+        findings.append({"id": str(c.get("id")), "kind": str(c.get("claim_type")), "verdict": c.get("verdict") if judged else None,
+                         "confidence": c.get("confidence") if c.get("confidence") in CONFIDENCE else "LOW",
+                         "rationale": why, "evidence": _family_evidence(c.get("evidence"))})
+    limits = [str(x) for x in (report.get("limitations") or []) if isinstance(x, str) and x]
+    limits.append("A meme scale built from named parts, not a verdict. Opinions, predictions, satire and questions add nothing; a spread (trend) result adds nothing.")
+    if lv["unchecked"]:
+        limits.append(f"{lv['unchecked']} FACT/QUOTE claims are still unchecked and are left out of the level.")
+    return {"schema": FAMILY_SCHEMA, "firewall": FAMILY_FIREWALL, "version": _family_version(version),
+            "subject": {"type": _FAMILY_SUBJECT.get(subj.get("type"), "other"), "ref": _family_ref(report),
+                        "retrieved": subj.get("retrieved") or ""},
+            "level": lv["level"], "max": MAX_LEVEL_FAMILY, "label": None, "status": status,
+            "parts": _family_parts(lv, claims), "findings": findings, "signals": _family_signals(report), "limits": limits}
+
+
+def _family_errors(report: dict) -> list[str]:
+    fam = report.get("family")
+    if not isinstance(fam, dict):
+        return ["family must be an object (the bf.verdict/1 block); remove it or run: fnbf.py family REPORT --write"]
+    try:
+        want = family_block(report, version=fam.get("version") if isinstance(fam.get("version"), str) else "0")
+    except (ValueError, TypeError, ImportError):
+        return ["family could not be checked against the report"]
+    if fam != want:
+        return ["family block is stale: it no longer matches the report; refresh it with: fnbf.py family REPORT --write (or remove the key)"]
+    return []

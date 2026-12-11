@@ -76,8 +76,22 @@ Public figures and organisations are judged.
 | MOSTLY_FALSE | 750 |
 | FALSE | 1000 |
 
-Each distinct manipulation flag adds 100 points (at most 300 per claim, and the claim never exceeds 1000).
+Each distinct manipulation flag adds 100 points (at most 300 per claim, and the claim never exceeds 1000). Two of the 17 codes,
+SYNTHETIC_MEDIA and FAKE_SCREENSHOT, count like every other flag once the analyst has confirmed them (see docs/manipulation-patterns.md).
 Claims are weighted by centrality (1-3). Level = round(999 x weighted points / (1000 x total weight)). Opinions,
 predictions, satire and questions add nothing. UNCHECKED claims leave the arithmetic. While no FACT claim has a verdict the level is shown as "n/a", never as 0, and a
 report with some UNCHECKED claims says how many are still open. The rendered
 report lists every part so the number can be audited. `fnbf.py level report.json` prints it.
+
+Not in the arithmetic, on purpose: AI-generation signals (`ai_signals`) are evidence next to a claim and add no points of their own;
+a spread (trend) result in `checks.spread` is context and adds 0 points, because a claim that is pushed hard can still be true; screenshot
+hints in `checks.screenshot` are aids for a human and add nothing. Only what the analyst confirms (a verdict, a flag) moves the level.
+
+## The family block
+
+The whole family reads one scale (0-999) and one projection of a finished report, `bf.verdict/1`. `fnbf.py family report.json` prints it
+for FNBF: `firewall: "fnbf"`, `label: null` (FNBF has no bands), `level` and `max` (999), `status` (OK, PARTIAL, BLOCKED_BY_SITE,
+UNREACHABLE, SKIPPED), `parts` (one per judged claim: its share of the level, adding up to the level exactly), `findings` (one per claim, with
+its evidence and its manipulation flags written into the rationale), `signals` (AI signals, a spread result, screenshot hints, each with a
+`confidence` from 0 to 1 or `null` when the tool gave none, and a `modality` of `text` or `media`) and `limits`. `--write` stores it in the
+report under `family`; `validate` refuses a stored block that no longer matches its report. See docs/shared-rules.md.
