@@ -77,7 +77,7 @@ Public figures and organisations are judged.
 | FALSE | 1000 |
 
 Each distinct manipulation flag adds 100 points (at most 300 per claim, and the claim never exceeds 1000). Two of the 17 codes,
-SYNTHETIC_MEDIA and FAKE_SCREENSHOT, count like every other flag once the analyst has confirmed them (see docs/manipulation-patterns.md).
+SYNTHETIC_MEDIA and FAKE_SCREENSHOT, count like every other flag once the analyst has confirmed them (see docs/manipulation-patterns.md); `validate` accepts them only with an evidence entry of the same claim that has stance REFUTES and a non-empty excerpt.
 Claims are weighted by centrality (1-3). Level = round(999 x weighted points / (1000 x total weight)). Opinions,
 predictions, satire and questions add nothing. UNCHECKED claims leave the arithmetic. While no FACT claim has a verdict the level is shown as "n/a", never as 0, and a
 report with some UNCHECKED claims says how many are still open. The rendered

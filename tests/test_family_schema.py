@@ -10,11 +10,13 @@ import fnbf_render
 import fnbf_schema as S
 
 
-def with_flag(code, stance="SUPPORTS", source_type="SECONDARY"):
+def with_flag(code, stance="SUPPORTS", source_type="SECONDARY", excerpt=None):
     rep = sample()
     c = claim(rep, "C2")
     c["manipulation"] = [code]
     c["evidence"] = [{"url": "https://example.com/a", "source_type": source_type, "stance": stance, "accessed": "2026-03-05"}]
+    if excerpt is not None:
+        c["evidence"][0]["excerpt"] = excerpt
     c["confidence"] = "MEDIUM"
     return rep
 
@@ -44,18 +46,41 @@ class VerifiedOnlyCodes(unittest.TestCase):
         c["manipulation"] = ["SYNTHETIC_MEDIA", "FAKE_SCREENSHOT", "FALSE_DATE", "FALSE_LOCATION"]
         self.assertEqual(fnbf_render.claim_points(c)[1], fnbf_render.MANIPULATION_CAP)
 
-    def test_accepted_with_a_refuting_source(self):
-        self.assertEqual(S.validate(with_flag("SYNTHETIC_MEDIA", stance="REFUTES")), [])
-        self.assertEqual(S.validate(with_flag("FAKE_SCREENSHOT", stance="REFUTES")), [])
+    def test_accepted_with_a_refuting_source_that_has_an_excerpt(self):
+        for source_type in ("SECONDARY", "PRIMARY"):
+            self.assertEqual(S.validate(with_flag("SYNTHETIC_MEDIA", stance="REFUTES", source_type=source_type, excerpt="The clip is from 2019.")), [])
+            self.assertEqual(S.validate(with_flag("FAKE_SCREENSHOT", stance="REFUTES", source_type=source_type, excerpt="We never posted this.")), [])
 
-    def test_accepted_with_a_primary_source(self):
-        self.assertEqual(S.validate(with_flag("FAKE_SCREENSHOT", source_type="PRIMARY")), [])
+    def test_refused_when_the_refuting_source_has_no_usable_excerpt(self):
+        for excerpt in (None, "", "   ", "\n\t", 5, ["x"]):
+            for code in ("SYNTHETIC_MEDIA", "FAKE_SCREENSHOT"):
+                rep = with_flag(code, stance="REFUTES")
+                if excerpt is not None:
+                    claim(rep, "C2")["evidence"][0]["excerpt"] = excerpt
+                errs = S.validate(rep)
+                self.assertEqual(len(errs), 1, (code, excerpt))
+                self.assertIn("REFUTES", errs[0])
+
+    def test_a_primary_source_that_does_not_refute_is_not_enough(self):
+        for stance in ("SUPPORTS", "CONTEXT", "NEUTRAL"):
+            for excerpt in (None, "An unrelated official page."):
+                for code in ("SYNTHETIC_MEDIA", "FAKE_SCREENSHOT"):
+                    errs = S.validate(with_flag(code, stance=stance, source_type="PRIMARY", excerpt=excerpt))
+                    self.assertEqual(len(errs), 1, (code, stance, excerpt))
+                    self.assertIn("REFUTES", errs[0])
 
     def test_refused_without_either(self):
         errs = S.validate(with_flag("SYNTHETIC_MEDIA"))
         self.assertEqual(len(errs), 1)
         self.assertIn("REFUTES", errs[0])
         self.assertTrue(S.validate(with_flag("FAKE_SCREENSHOT")))
+
+    def test_the_refuting_evidence_must_be_in_the_same_claim(self):
+        rep = with_flag("FAKE_SCREENSHOT", stance="SUPPORTS")
+        claim(rep, "C1")["evidence"] = [{"url": "https://example.com/b", "source_type": "PRIMARY", "stance": "REFUTES", "accessed": "2026-03-05", "excerpt": "It never happened."}]
+        errs = [e for e in S.validate(rep) if "FAKE_SCREENSHOT" in e]
+        self.assertEqual(len(errs), 1)
+        self.assertTrue(errs[0].startswith("claims[1]"), errs[0])
 
     def test_refused_with_no_evidence_at_all(self):
         rep = sample()

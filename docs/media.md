@@ -140,5 +140,5 @@ for an English interface; a planned `ui-eras` data file will carry the interface
 **The manual plan.** The image hash, the upload pages of four reverse-image engines, exact-phrase searches of the longest lines of text, the post at the claimed
 address and its archive captures, the profile of the named account (only for a name the platform allows), and the advice to ask the account or the outlet.
 
-**FAKE_SCREENSHOT** is the analyst's code, set after the original has been found or the account has said it never posted it; `validate` accepts it only with an
-evidence entry that REFUTES the screenshot or comes from a PRIMARY source (docs/manipulation-patterns.md).
+**FAKE_SCREENSHOT** is the analyst's code, set after the original has been found or the account has said it never posted it; `validate` accepts it only when the
+same claim has an evidence entry with stance REFUTES and a non-empty excerpt (a PRIMARY source that only supports or gives context does not count; docs/manipulation-patterns.md).

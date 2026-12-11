@@ -65,7 +65,8 @@ MANIPULATION = {
     "FAKE_SCREENSHOT": "a screenshot of a post, message or page that never existed in that form",
 }
 # Set by the analyst after verification, never by a tool: a hint or a signal is not enough. validate() accepts these codes only
-# together with at least one evidence entry that REFUTES the item or comes from a PRIMARY source.
+# when the same claim carries at least one evidence entry with stance REFUTES and a non-empty excerpt (a PRIMARY source that
+# only supports or gives context does not count).
 VERIFIED_ONLY = ("SYNTHETIC_MEDIA", "FAKE_SCREENSHOT")
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -249,10 +250,10 @@ def _claim_errors(c, where: str, ids: set) -> list[str]:
     if not isinstance(man, list) or any(not isinstance(m, str) or m not in MANIPULATION for m in man):
         e.append(f"{where}.manipulation must be a list of known codes")
     else:
-        backed = any(isinstance(x, dict) and (x.get("stance") == "REFUTES" or x.get("source_type") == "PRIMARY") for x in ev)
+        backed = any(isinstance(x, dict) and x.get("stance") == "REFUTES" and isinstance(x.get("excerpt"), str) and x["excerpt"].strip() for x in ev)
         for m in man:
             if m in VERIFIED_ONLY and not backed:
-                e.append(f"{where}: {m} is set after verification; it needs at least one evidence entry that REFUTES the item or comes from a PRIMARY source")
+                e.append(f"{where}: {m} is set after verification; it needs at least one evidence entry with stance REFUTES and a non-empty excerpt")
     for k, fc in enumerate(c.get("fact_checkers", []) or []):
         w = f"{where}.fact_checkers[{k}]"
         if not isinstance(fc, dict) or not fc.get("org") or not _is_http(fc.get("url")):
