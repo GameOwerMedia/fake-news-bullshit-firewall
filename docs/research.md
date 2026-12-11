@@ -100,13 +100,15 @@ Per sentence, all deterministic (G1 to G7):
   (`unchecked_untagged` in the JSON, "Not checked (no citation or tag): N." in the text; when N is above zero the header says how to turn
   the check on). "The company went bankrupt." and "The vaccine causes infertility." pass this way. Questions, tagged sentences,
   abstention lines and very short lines are also `checked: false` but are not counted: they are not claims. With `--strict-untagged`
-  every untagged declarative sentence without a citation is UNSUPPORTED at G2; tag opinions and summaries `[opinion]` or `[summary]`.
+  every untagged declarative sentence without a citation, a short one ("Prices fell.") too, is UNSUPPORTED at G2; tag opinions and summaries `[opinion]` or `[summary]`.
   Questions, tagged sentences and abstention lines keep their treatment.
 - **G2** a factual sentence needs a `[S#:e#]` citation. **G3** the id must exist, the evidence item must belong to that source, and the
   stored text must still have its recorded hash. **G4** the cited passage must be in the stored page, verbatim after normalisation
   (a near match is accepted and marked `fuzzy`).
 - **G5** the sentence's numbers (with units and rounding), dates, times, names, quoted strings and negation must be in the passage.
-- **G6** independence: fewer than two clusters among the supporting citations gives SINGLE-SOURCE. **G7** a span inside an injected
+- **G6** independence: fewer than two independent origins among the supporting citations gives SINGLE-SOURCE. The origins are the ones
+  `research gaps` counts: sources of one cluster, sources of one publisher, and a copy on another site of a page of that publisher are
+  one origin (the clusters file itself keeps its narrower grouping). **G7** a span inside an injected
   instruction is UNSUPPORTED; a "currently" sentence gets the source date when the source is stale.
 - **G8, G9** entailment, by judges. See below.
 
@@ -117,6 +119,8 @@ How the gate reads some inputs, so that its verdicts are not a surprise:
   is kept, never both; if you mean 5 June, write `5 June 2024` or `05.06.2024`.
 - **Numbers.** One reading per language: in English `.` is the decimal point and `,` groups thousands (`1.234` is 1.234, `1,234` is
   1234); in Polish the reverse. A figure that looks like a number but cannot be parsed (`1.234.56`) is an anchor that nothing can match.
+  A number written as one character (`½`, `²`, `⑩`) is a number like any other for the gate (`1½` is 1.5, `10⁸` is read as 108, so it does
+  not pass for `10`); the quote check still keeps `1²` apart from `12`.
   `K` after a number is kelvin, `‰` is per mille (not percent), `hundred` scales the number before it.
 - **Names.** A prefix match of a name needs at least five shared letters and a length difference of at most two (`Mark` does not match
   `market`). Zero-width and other format characters inside a name are removed before matching, so `Ac<ZWSP>me` is `Acme`; bidirectional
@@ -187,7 +191,7 @@ as single-source, 7 passed as non-factual or supported); with the fixes 15 are r
 | Command | Sent, to whom |
 |---|---|
 | `research init`, `plan`, `results`, `add-text`, `read`, `evidence`, `gaps`, `stop`, `next-round`, `status`, `from-report`, `attach`, `gate` | Nothing. Local files in the run folder. |
-| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are re-checked. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; a 5xx answer, another status or a network error means the page is not fetched, and the result says `ROBOTS_UNCHECKED: could not check robots.txt, assumed disallowed` (not "the site disallows"); a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
+| `research fetch` | One GET per URL to that page's host, with the FNBF user agent and no cookies. Redirects are walked one hop at a time: before a hop is requested its target passes the address guard and the robots.txt of its own scheme and host, and a refused target is never requested; every hop counts as one fetch of the budget. The robots.txt request and every hop of one page share one 60 s deadline. robots.txt of the host is read first (one request per host and run) with the rules of `check`: 2xx applies the rules for the token `FNBF`, else `*`; 4xx means no rules; a 5xx answer, another status or a network error means the page is not fetched, and the result says `ROBOTS_UNCHECKED: could not check robots.txt, assumed disallowed` (not "the site disallows"); a refusal by the address guard refuses the fetch. `--ignore-robots` opts out for one call (command line only, not over MCP). |
 | `research search` | Your query, to the SearXNG instance you named in `FNBF_SEARXNG_URL`, and nothing else. |
 
 The run folder lives under `FNBF_HOME` (or the folder you pass) and holds the fetched pages. Delete it when you are done.

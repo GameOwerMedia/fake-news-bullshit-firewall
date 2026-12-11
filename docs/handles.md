@@ -42,8 +42,8 @@ does not prove that no such account exists anywhere.
 | `EXISTS` | The site answered with its own positive marker for this exact name. Status 200 alone is never enough. |
 | `NOT_FOUND` | The site gave its documented absence signal. |
 | `INVALID_NAME` | The name cannot exist there (it fails the whole of the site's name rule, or would change the host of the address). No request is made. |
-| `BLOCKED` | 401, 403, 407, 429, 451, 999, a redirect to a login page (also `login.php`), a page that asks the visitor to sign in, a consent wall or a challenge page. Never read as absence. |
-| `UNKNOWN` | Anything else: timeout, 5xx, odd page, conflicting signals, no positive marker, a redirect to the front page or to another page of the site, an empty JSON answer that is not the documented empty list, a refused address, or "cannot be checked without login" (with the reason). |
+| `BLOCKED` | 401, 403, 407, 429, 451, 999, a redirect to a login page (also `login.php`), a page, or a JSON answer, that asks the visitor to sign in (a positive marker that compares the name still counts), a consent wall or a challenge page. Never read as absence. |
+| `UNKNOWN` | Anything else: timeout, 5xx, odd page, conflicting signals, no positive marker, a redirect to the front page, to another page of the site or to the same page with another query, an empty JSON answer that is not the documented empty list, a refused address, or "cannot be checked without login" (with the reason). |
 
 Exit codes: 0 every site gave a definite state; 3 a report was produced but some site was `BLOCKED` or `UNKNOWN`; 2 refused or bad usage; 4 internal error.
 

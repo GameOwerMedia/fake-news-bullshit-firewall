@@ -131,6 +131,26 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
     archive service or to the reader proxy (`REFUSED_BY_GUARD`); a trailing dot no longer hides a local name.
   - A caption download that is blocked, rate-limited or times out is reported as that, not as "no captions"; yt-dlp output goes to temporary files and at most
     6 MB are read back (more is `UPSTREAM_BROKEN`, never a cut document); an out-of-range `x-ratelimit-reset` no longer ends a call with an internal error.
+- Research engine, answer gate, readers, account check and fetcher, hardened further (each change has a regression test):
+  - The 60 s deadline of the fetcher now holds on real sockets: the socket timeout is shortened to the time left before every connect and every read, a
+    watchdog closes a socket that is stuck in the TLS handshake, and a body that stops before its announced length is an error instead of a short page.
+    Name lookups are capped (8 at a time) and a lookup that does not answer in time ends the call with `TIMEOUT`.
+  - `research fetch` follows a redirect one hop at a time: the target passes the address guard and the robots.txt of its own scheme and host before it is
+    requested, and a refused target is never requested. `http` and `https` are different origins, every hop counts as one fetch of the budget, the
+    robots.txt requests and the hops of one page share one 60 s deadline, and a robots.txt that was answered by another host is "could not check".
+    The fetcher takes `follow_redirects` and `deadline` per call.
+  - Run budget: a query slot is taken inside the locked budget step before the search and is not counted again; the same text asked twice records one query;
+    `next-round` checks the round limit under the run lock; repairing a query whose results file is missing is not a new run.
+  - `clusters.json` is written under the run lock, and `add-text` cuts long input at a safe size.
+  - The answer gate counts independent origins with the same rule as `research gaps` (a publisher and a copy of its page on another site are one origin);
+    a number written as one character (`½`, `10⁸`, `②`) is a number for the claim check; with `--strict-untagged` a short declarative sentence without a citation is UNSUPPORTED.
+  - A page is a bot-check or login wall by its own content, not because a redirect led to it, a script name contains `captcha` or an article title contains
+    "Access Denied"; a case it cannot tell stays "cannot tell".
+  - Account check: a redirect to the same page with another query is not a read of that name, and a JSON answer that asks for a sign-in is blocked instead of read as absence.
+  - A name is resolved once before it is handed to the archive service or the reader proxy, and refused (`REFUSED_BY_GUARD`) when any address is not public or
+    the name does not resolve; a malformed address or another scheme is `BAD_INPUT`.
+  - yt-dlp is ended while it runs once its output passes the limit (a new small module, `fnbf_proc.py`), so it cannot fill the disk until its time limit.
+  - A quote may begin or end beside an en dash or an em dash (they separate words); every look-alike of an apostrophe or hyphen still joins the word.
 
 ### Security
 - One address guard (`fnbf_netguard.py`) for every network path: pages, robots.txt, redirects, the evidence checks and the video downloader. A host is

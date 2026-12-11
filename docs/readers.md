@@ -66,14 +66,15 @@ answer the same tomorrow.
   5xx, timeout), never after a block or a robots refusal, and the result says it is a capture, with its date. The archive reader is the
   unverified one in the table. The availability call is an API and is not checked against robots.txt; the capture is a page, so the robots.txt of
   the archive is read before it, and an address that the guard refuses by its text is not sent to the archive service either (`REFUSED_BY_GUARD`).
-  A name that merely points at a private address is not resolved by this module (it opens no sockets); the fetcher refuses it when it connects.
+  The name is resolved once, by the guard's fetcher module (this module opens no sockets), before it is handed over: when any address it gives
+  is not public, or the name does not resolve, the address is not sent (`REFUSED_BY_GUARD`); a malformed address or another scheme is `BAD_INPUT`.
 - **YouTube** needs yt-dlp, which you install yourself. It is found by absolute path only (`FNBF_YTDLP`, or an absolute directory in `PATH`;
   the current directory is never searched), is never installed automatically, and runs with `--ignore-config --no-cache-dir --no-playlist
   --skip-download --proxy ""`, in a fresh temporary folder, with a minimal environment (no keys, no proxy variables; the empty `--proxy` also
   keeps a system proxy setting out), a 120 s timeout and no cookies. yt-dlp only dumps the metadata: the caption file is fetched by FNBF itself
   through the address guard, so a caption address that is not public is refused; a caption download that is blocked, rate-limited or times out is
   reported as that, not as "no captions". The output of yt-dlp goes to temporary files and at most 6 MB are read back; more than that is `UPSTREAM_BROKEN` ("none of it was used"), never a cut document.
-  The tool is stopped by its time limit only, not at the size limit. A file that is a
+  The tool is ended while it runs as soon as its output passes the limit (the size of the files is looked at every 0.1 s), and by its time limit. A file that is a
   symbolic link into the current folder is not accepted as yt-dlp. There is no remote transcription.
 - **Refused by design:** login, cookies, session export, browser profiles, stealth browsers, a fake browser user agent, remote transcription,
   install scripts piped to a shell, and any rule, reader or prompt fetched at run time.
@@ -103,7 +104,9 @@ a host is not asked again in the same process for the time its `Retry-After` nam
 Answers are classified from the body, not from the status alone: a 404 or a Bluesky 400 whose body is a challenge or login page is a block, not
 `NOT_FOUND`; a block phrase anywhere in the raw body wins over a presence or absence marker; a redirect to another host, from https to http, to the
 site root or to a login path (also `login.php`) is a failure, not a successful read; a truncated body never yields `NOT_FOUND` on a phrase it could not see all of.
-A long page is also refused as a login or bot-check wall when its title or its first 600 characters say so. What comes from outside is made plain before it is
+A page is a login or bot-check wall by what it says (its title and visible text), never because a redirect led to it or because a script or class name contains `captcha`:
+a long page is refused only when its title is a bot-check title ("Access Denied", "Captcha | Example") or its title or first 600 characters carry a sign-in or bot-check sentence;
+a title that merely contains the phrase inside an article title is no block. What comes from outside is made plain before it is
 returned: counts are integers or left out, flags are booleans or left out, every string is cleaned and capped at 500 characters, and a source address carries
 no space, line break or angle bracket (they are percent-encoded), so it cannot end the header of a data block.
 
