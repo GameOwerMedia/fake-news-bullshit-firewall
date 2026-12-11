@@ -449,38 +449,66 @@ def parse_citations(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
 
 
 _NUMBER_CATEGORIES = ("Nd", "Nl", "No")
+_NUMBER_SEPARATORS = ".,'\u00a0\u202f\u2009"          # decimal and thousands separators that stay inside one number token
 
 
-def number_tokens(text: str) -> list[str]:
-    """The number tokens written with a number character that is not an ASCII digit (a fraction, a superscript or subscript, a
-    circled number, a Roman numeral, a digit of another script: ½ ² ⁸ ② Ⅳ), exactly as written. A token is the whole run of
-    digits and number characters ("1½", "10⁸", "²³⁸"); a letter, a space or a sign ends it. Nothing is converted: "10⁸" is never
-    "108". The ASCII numbers keep their own handling (extract_quantities)."""
+def _number_runs(text: str) -> list[tuple[int, int, bool]]:
+    """[(start, end, own)] for every maximal run of digits and number characters (Nd, Nl, No) with the decimal and thousands
+    separators between them ("10,857", "1.5", "10 857" when a group of three follows); own is True when the run holds a number
+    character that is not an ASCII-foldable digit (a superscript, a fraction, a circled number, a Roman numeral, a digit of
+    another script). A letter, a sign or any other character ends a run."""
     if text.isascii():
         return []
-    out: list[str] = []
+    out: list[tuple[int, int, bool]] = []
     i, n = 0, len(text)
     while i < n:
         if unicodedata.category(text[i]) not in _NUMBER_CATEGORIES:
             i += 1
             continue
         j, own = i, False
-        while j < n and unicodedata.category(text[j]) in _NUMBER_CATEGORIES:
-            own = own or fnbf_store._own_number(text[j])
-            j += 1
-        if own:
-            out.append(text[i:j])
+        while j < n:
+            c = text[j]
+            if unicodedata.category(c) in _NUMBER_CATEGORIES:
+                own = own or fnbf_store._own_number(c)
+                j += 1
+            elif (j + 1 < n and unicodedata.category(text[j + 1]) in _NUMBER_CATEGORIES and (
+                    c in _NUMBER_SEPARATORS or (c == " " and j + 3 < n and all(
+                        unicodedata.category(x) in _NUMBER_CATEGORIES for x in text[j + 1:j + 4])))):
+                j += 1
+            else:
+                break
+        out.append((i, j, own))
         i = j
     return out
 
 
+def number_tokens(text: str) -> list[str]:
+    """The number tokens written with a number character that is not an ASCII digit (a fraction, a superscript or subscript, a
+    circled number, a Roman numeral, a digit of another script: ½ ² ⁸ ② Ⅳ), exactly as written. A token is the whole run of
+    digits and number characters with their decimal and thousands separators ("1½", "10⁸", "²³⁸", "1,5²"); a letter, a sign or
+    a space that is no thousands separator ends it. Nothing is converted: "10⁸" is never "108". The ASCII numbers keep their
+    own handling (extract_quantities)."""
+    return [text[a:b] for a, b, own in _number_runs(text) if own]
+
+
+def mask_number_runs(text: str) -> str:
+    """text with every run that holds a number character written as such ("10⁸", "1½") replaced, character for character, by a
+    filler: the quantity reader must never take the ASCII prefix of such a token ("10" of "10⁸") for a number of its own."""
+    runs = [(a, b) for a, b, own in _number_runs(text) if own]
+    if not runs:
+        return text
+    chars = list(text)
+    for a, b in runs:
+        chars[a:b] = "_" * (b - a)
+    return "".join(chars)
+
+
 def read_view(text: str) -> str:
-    """The one view in which a sentence and a span are compared: invisible format characters (category Cf: zero-width space,
-    word joiner, soft hyphen, ...) removed, then the shared normalisation (full-width digits folded, number characters kept as
+    """The one view in which a sentence and a span are compared: hidden characters (format characters of category Cf such as
+    the zero-width space, word joiner and soft hyphen, every control character that is not whitespace, NUL included, and the
+    combining grapheme joiner) removed, then the shared normalisation (full-width digits folded, number characters kept as
     written). A number is the same number in both texts only when it reads the same here."""
-    if not text.isascii():
-        text = "".join(c for c in text if unicodedata.category(c) != "Cf")
-    return normalize(text)
+    return normalize(fnbf_store.strip_hidden(text))
 
 
 def analysis_text(raw: str) -> str:
@@ -614,7 +642,7 @@ def extract_quantities(text: str, lang: str, mask: list[tuple[int, int]]) -> lis
         return any(a < y and b > x for x, y in used_mask)
 
     out = []
-    for m in _QTY.finditer(text):
+    for m in _QTY.finditer(mask_number_runs(text)):          # a number written with a number character is one token: its ASCII prefix is no quantity
         if masked(m.start(), m.end()):
             continue
         tok = m.group("num")
@@ -906,9 +934,10 @@ def _scoped(text: str, lang: str) -> tuple[set[str], set[str]]:
 def extract_anchors(sentence_text: str, lang: str) -> dict:
     """Everything the gate holds the sentence to: numbers, dates, years, times, names, quotes, negations."""
     text = sentence_text
-    dates, mask = extract_dates(text, lang)
+    scan = mask_number_runs(text)                 # dates and times are read from the same view as the quantities
+    dates, mask = extract_dates(scan, lang)
     times = []
-    for m in _TIME.finditer(text):
+    for m in _TIME.finditer(scan):
         h, mi, ap = int(m.group(1)), int(m.group(2)), (m.group(3) or "").lower().replace(".", "")
         if ap == "pm" and h < 12:
             h += 12
@@ -1159,7 +1188,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)
     if tag and has_digit_anchor:
         res["flags"].append(f"tag {tag} ignored: the sentence contains a number or a date")
-    if is_question(clean) and not has_digit_anchor and not has_name and not cites:
+    if is_question(clean) and not has_digit_anchor and not has_name and not cites and not bad:
         return dict(res, label="NON-FACTUAL", reason="question", checked=False)
     factual = bool(cites or bad or has_digit_anchor or has_name or strict_untagged)
     if not factual:

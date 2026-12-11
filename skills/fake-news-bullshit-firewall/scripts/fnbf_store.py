@@ -98,6 +98,35 @@ def _own_number(ch: str) -> bool:
     return cat in ("No", "Nl") or (cat == "Nd" and not unicodedata.normalize("NFKC", ch).isascii())
 
 
+_HIDDEN_ASCII = re.compile("[\x00-\x08\x0e-\x1b\x7f]")       # the ASCII control characters that are not whitespace
+
+
+def is_hidden(ch: str) -> bool:
+    """A character that shows nothing and only hides or splits what is written around it: every format character (category Cf:
+    zero-width space and joiners, word joiner, soft hyphen, bidi marks, tag characters), every control character that is not
+    whitespace (NUL included; a tab and a line break are whitespace) and the combining grapheme joiner (U+034F)."""
+    cp = ord(ch)
+    if cp < 128:
+        return cp == 0x7F or (cp < 32 and not ch.isspace())
+    if cp == 0x34F:
+        return True
+    cat = unicodedata.category(ch)
+    return cat == "Cf" or (cat == "Cc" and not ch.isspace())
+
+
+def strip_hidden(text: str) -> str:
+    """text without its hidden characters (see is_hidden)."""
+    if text.isascii() and not _HIDDEN_ASCII.search(text):
+        return text
+    return "".join(c for c in text if not is_hidden(c))
+
+
+def strip_hidden_with_map(text: str) -> tuple[str, list[int]]:
+    """(stripped, keep): keep[i] is the index in ``text`` of character i of ``stripped``, so a range of the stripped text maps back."""
+    keep = [i for i, c in enumerate(text) if not is_hidden(c)]
+    return "".join(text[i] for i in keep), keep
+
+
 def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False,
                        fold_numbers: bool = False) -> tuple[str, list[int], list[int]]:
     """(normalised, starts, ends). starts[i] and ends[i] give the half-open range of the ORIGINAL text that
