@@ -53,3 +53,9 @@ def test_the_time_limit_ends_a_child_that_does_not_write(tmp_path):
     with pytest.raises(subprocess.TimeoutExpired):
         proc.run_capped(child("import time; time.sleep(60)"), dict(os.environ), str(tmp_path), 0.6, 1000)
     assert time.monotonic() - t0 < 10
+
+
+def test_more_stderr_than_the_limit_from_a_child_that_has_already_exited_is_too_large(tmp_path):
+    code = "import sys; sys.stderr.write('e' * 3_000_000); sys.stdout.write('ok')"
+    with pytest.raises(proc.OutputTooLarge):
+        proc.run_capped(child(code), dict(os.environ), str(tmp_path), 60, 1000)

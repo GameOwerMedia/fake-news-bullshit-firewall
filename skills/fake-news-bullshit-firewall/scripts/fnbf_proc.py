@@ -56,6 +56,8 @@ def run_capped(argv, env, cwd, timeout: float, max_out: int, max_err: int = 20_0
             if p.poll() is None:
                 _end(p)
             raise
+        if os.fstat(out.fileno()).st_size > max_out or os.fstat(err.fileno()).st_size > STDERR_DISK_LIMIT:
+            raise OutputTooLarge()       # a child that wrote it all and exited between two looks: the check after the exit covers both streams
         out.seek(0)
         err.seek(0)
         data = out.read(max_out + 1)
