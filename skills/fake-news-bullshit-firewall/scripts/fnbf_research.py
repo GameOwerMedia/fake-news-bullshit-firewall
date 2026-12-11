@@ -1141,7 +1141,8 @@ class Engine:
         guard propagates as GuardRefused. A fetcher that refuses robots.txt without an answer (a plain FetchRefused) gave no
         answer either: the page is not fetched (an offline set of pages should answer HTTP 404, which means no rules). An
         answer that came from another host (the robots.txt request was redirected away) is no answer either, whatever its
-        status. A long file is read up to ROBOTS_MAX bytes and a last line that may have been cut is dropped. One robots.txt
+        status. A file longer than ROBOTS_MAX bytes (or cut by the fetcher) is "could not be checked": its rules are not guessed. A
+        robots.txt that could not be read because the page's own deadline ran out is not remembered for the origin. One robots.txt
         request per origin (scheme and host: http and https are two) and run; it is counted against the fetch budget (and the
         wall clock) before it is made, and the rules are applied to each URL by its own path."""
         p = urllib.parse.urlsplit(url)
@@ -1154,17 +1155,20 @@ class Engine:
             except (GuardRefused, ResearchError):
                 raise
             except Exception as exc:  # noqa: BLE001 - no answer (a network failure, a refusal without a reason): robots.txt could not be read
-                self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
+                note = f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed"
+                if self._deadline_at is not None and time.monotonic() >= self._deadline_at:
+                    return False, note            # the time of this page ran out: that says nothing about the origin, so it is not remembered for the next page
+                self._robots[origin] = (None, note, False)
             else:
                 answered_by = urllib.parse.urlsplit(resp.url or robots_url).netloc.lower()
                 if answered_by != p.netloc.lower():
                     self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered by another host ({answered_by[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
+                elif 200 <= resp.status < 300 and (len(resp.body) > ROBOTS_MAX or resp.truncated):
+                    # cut at the size limit: the rules of a file that was not read to its end are not guessed
+                    self._robots[origin] = (None, f"robots.txt of {p.netloc} is longer than the {ROBOTS_MAX} byte read limit, so its rules are not guessed and it {UNCHECKED_MARK}; assumed disallowed", False)
                 elif 200 <= resp.status < 300:
-                    lines = decode_body(resp.body[:ROBOTS_MAX], resp.headers.get("content-type", "")).splitlines()
-                    if lines and (len(resp.body) > ROBOTS_MAX or resp.truncated):
-                        lines = lines[:-1]            # the last line may be cut in the middle: never read half a rule
                     rp = urllib.robotparser.RobotFileParser()
-                    rp.parse(lines)
+                    rp.parse(decode_body(resp.body, resp.headers.get("content-type", "")).splitlines())
                     self._robots[origin] = (rp, "", True)
                 elif 400 <= resp.status < 500:
                     self._robots[origin] = (None, "", True)

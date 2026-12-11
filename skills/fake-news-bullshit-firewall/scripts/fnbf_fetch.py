@@ -242,6 +242,8 @@ def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIME
         raise
     except FetchError as e:
         return False, f"robots.txt not reachable ({str(e)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed"
+    if 200 <= r.status < 300 and (r.truncated or len(r.body) > ROBOTS_MAX):
+        return False, f"robots.txt is longer than the {ROBOTS_MAX} byte read limit, so its rules are not guessed and it {UNCHECKED_MARK}; assumed disallowed"
     if 200 <= r.status < 300:
         rp = urllib.robotparser.RobotFileParser()
         rp.parse(decode_body(r.body, r.headers.get("content-type", "")).splitlines())

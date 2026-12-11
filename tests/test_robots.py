@@ -52,6 +52,15 @@ class RobotsTests(unittest.TestCase):
         self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
         self.assertTrue(any("robots.txt not reachable" in n for n in res.notes))
 
+    def test_a_robots_txt_cut_at_the_read_limit_is_not_read_as_rules(self):
+        cut = robots("User-agent: *\nAllow: /\n")
+        cut.truncated = True
+        net = X.FakeNet({ROBOTS: cut, URL: PAGE})
+        res = F.fetch_page(URL, http_get=net, archive=True)
+        self.assertEqual(res.status, F.ROBOTS_UNCHECKED)
+        self.assertEqual(net.calls, [ROBOTS], "neither the page nor an archive is asked")
+        self.assertTrue(any("rules are not guessed" in n for n in res.notes))
+
     def test_ignore_robots_is_opt_in_and_noted(self):
         net = X.FakeNet({ROBOTS: robots("User-agent: *\nDisallow: /\n"), URL: PAGE})
         res = F.fetch_page(URL, http_get=net, ignore_robots=True)

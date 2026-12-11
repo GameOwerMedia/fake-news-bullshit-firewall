@@ -1416,13 +1416,15 @@ def build_gated(report: str, results: list[dict], header: dict, mode: str, annot
 
 
 def _read_text_file(path: str, cap: int) -> str:
-    p = Path(path)
     try:
-        if p.stat().st_size > cap * 4:
-            raise GateError(f"{path} is larger than the cap")
-        return p.read_text(encoding="utf-8", errors="replace")
+        data = fnbf_store.read_regular_file(path, cap * 4)
     except OSError as exc:
         raise GateError(f"cannot read {path}: {exc.strerror or exc}") from None
+    except StoreError as exc:
+        raise GateError(f"cannot read {path}: {exc}") from None
+    if len(data) > cap * 4:
+        raise GateError(f"{path} is larger than the cap")
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")      # line ends as a text file is read
 
 
 def build_parser() -> argparse.ArgumentParser:

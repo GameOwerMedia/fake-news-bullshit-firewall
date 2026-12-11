@@ -908,6 +908,106 @@ class ClusterLockTests(Base):
         self.assertTrue(all(n > 0 for _, n in depth))
 
 
+class RobotsLimitTests(Base):
+    BIG = "User-agent: *\n" + "# padding\n" * 52000 + "Disallow: /secret\n" + "# more\n" * 10
+
+    def test_a_robots_txt_cut_at_the_size_limit_is_not_read_as_rules(self):
+        self.assertGreater(len(self.BIG), cr.ROBOTS_MAX)
+        net = HopSite(robots={"a.example": self.BIG})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/public")
+        self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+        self.assertEqual(net.calls, ["https://a.example/robots.txt"])
+        self.assertEqual(st.source_ids(), [])
+        # the same when the fetcher says it cut the file
+        net = HopSite()
+        net_call = net.__call__
+
+        def cut(url, follow_redirects=True, deadline=None):
+            r = net_call(url, follow_redirects, deadline)
+            if url.endswith("/robots.txt"):
+                r = dict(r, status=200, body=b"User-agent: *\nAllow: /\n", truncated=True)
+            return r
+        eng, st = self.engine(cut, sub="cut")
+        self.assertIn("ROBOTS_UNCHECKED", eng.fetch("https://a.example/public")["refused"])
+        # a file that fits is read whole, its last complete line included
+        fits = "User-agent: *\n" + "# padding\n" * 40000 + "Disallow: /secret\n"
+        eng, st = self.engine(HopSite(robots={"a.example": fits}), sub="fits")
+        self.assertIn("DISALLOWED_BY_ROBOTS", eng.fetch("https://a.example/secret")["refused"])
+
+    def test_a_robots_txt_that_could_not_be_read_because_the_page_deadline_ran_out_is_not_remembered(self):
+        net = HopSite()
+        eng, st = self.engine(net)
+        url = "https://a.example/page"
+        eng._deadline_at = time.monotonic() - 1                 # the page's time is gone before robots.txt is asked
+        allowed, note = eng._robots_allows(url)
+        self.assertFalse(allowed)
+        self.assertIn("could not be checked", note)
+        self.assertEqual(eng._robots, {})
+        eng._deadline_at = time.monotonic() + 30                # the next page of the same origin asks again, and is allowed
+        self.assertTrue(eng._robots_allows(url)[0])
+        self.assertEqual(net.calls, ["https://a.example/robots.txt"])
+        # any other failure to read it is remembered, as before
+        net = HopSite(robots_error={"b.example": cr.FetchError("timeout")})
+        eng, st = self.engine(net, sub="other")
+        eng._deadline_at = time.monotonic() + 30
+        self.assertFalse(eng._robots_allows("https://b.example/x")[0])
+        self.assertFalse(eng._robots_allows("https://b.example/y")[0])
+        self.assertEqual(net.calls.count("https://b.example/robots.txt"), 1)
+
+    def test_a_scheme_in_capitals_does_not_hide_a_step_from_https_to_http(self):
+        net = HopSite(redirects={"https://a.example/1": "HTTPS://a.example/2", "https://a.example/2": "HTTP://a.example/3"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/1")
+        self.assertIn("downgrade", out["refused"])
+        self.assertFalse([c for c in net.calls if c.lower().startswith("http://")])
+
+
+class RegularFileTests(Base):
+    """What the store and the gate read is a regular file, checked after it is opened: nothing waits on a pipe, a device or a folder."""
+
+    def test_a_regular_file_is_read_up_to_the_cap_and_one_byte_more(self):
+        f = self.tmp / "f.bin"
+        f.write_bytes(b"x" * 100)
+        self.assertEqual(len(cs.read_regular_file(f, 40)), 41)
+        self.assertEqual(len(cs.read_regular_file(f, 400)), 100)
+
+    def test_a_folder_in_the_place_of_a_file_is_refused(self):
+        eng, st = self.engine(None)
+        target = st.root / "evidence.json"
+        target.unlink()
+        target.mkdir()
+        with self.assertRaises(cs.StoreError):
+            st.read_json("evidence.json")
+        with self.assertRaises((OSError, cs.StoreError)):          # a folder cannot be opened as a file on Windows, and is not a regular file elsewhere
+            cs.read_regular_file(target, 10)
+        import fnbf_gate
+        with self.assertRaises(fnbf_gate.GateError):
+            fnbf_gate._read_text_file(str(target), 1000)
+
+    def test_a_file_that_is_not_a_regular_file_after_it_is_opened_is_refused(self):
+        f = self.tmp / "f.bin"
+        f.write_bytes(b"data")
+        for mode in (stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFDIR):
+            with mock.patch.object(cs.os, "fstat", return_value=mock.Mock(st_mode=mode)):
+                with self.assertRaises(cs.StoreError):
+                    cs.read_regular_file(f, 100)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
+    def test_a_pipe_in_the_place_of_a_file_is_refused_and_nothing_waits_on_it(self):
+        eng, st = self.engine(None)
+        target = st.root / "evidence.json"
+        target.unlink()
+        os.mkfifo(target)
+        t0 = time.monotonic()
+        with self.assertRaises(cs.StoreError):
+            st.read_json("evidence.json")
+        import fnbf_gate
+        with self.assertRaises(fnbf_gate.GateError):
+            fnbf_gate._read_text_file(str(target), 1000)
+        self.assertLess(time.monotonic() - t0, 5)
+
+
 class GuardedGetOptionsTests(unittest.TestCase):
     def test_the_default_fetcher_gets_the_deadline_and_the_redirect_switch(self):
         seen = {}

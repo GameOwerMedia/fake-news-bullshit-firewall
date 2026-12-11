@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -269,6 +270,18 @@ def _is_reparse(p: Path) -> bool:
     return bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
+def read_regular_file(path, cap: int) -> bytes:
+    """At most cap + 1 bytes of a regular file. The file is opened first and checked after the open (fstat), so a pipe, a device
+    or a folder put in the place of a file is refused and nothing waits on it; the open does not block and does not follow a
+    link where the system can say so. OSError is a file that cannot be opened (the caller says what it was looking for)."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise StoreError("not a regular file (a folder, a device or a pipe)")
+        return fh.read(cap + 1)
+
+
 def atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=".part")
@@ -474,13 +487,15 @@ class RunStore:
     def read_json(self, *parts: str):
         p = self.path(*parts)
         try:
-            size = p.stat().st_size
+            data = read_regular_file(p, MAX_JSON_BYTES)
         except OSError:
             raise StoreError(f"missing file {'/'.join(parts)}") from None
-        if size > MAX_JSON_BYTES:
+        except StoreError as exc:
+            raise StoreError(f"{'/'.join(parts)} is {exc}") from None
+        if len(data) > MAX_JSON_BYTES:
             raise StoreError(f"{'/'.join(parts)} is larger than the {MAX_JSON_BYTES} byte cap")
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
+            return json.loads(data.decode("utf-8"))
         except (ValueError, UnicodeDecodeError, RecursionError):
             raise StoreError(f"{'/'.join(parts)} is not valid JSON") from None
 
@@ -650,8 +665,8 @@ class RunStore:
         self._check_sid(sid)
         p = self.path("sources", sid, "text.txt")
         try:
-            data = p.read_bytes()
-        except OSError:
+            data = read_regular_file(p, MAX_TEXT_CHARS * 4)
+        except (OSError, StoreError):
             raise StoreError(f"source {sid} has no stored text") from None
         if len(data) > MAX_TEXT_CHARS * 4:
             raise StoreError(f"source {sid} text is larger than the cap")
