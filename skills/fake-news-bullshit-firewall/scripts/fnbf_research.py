@@ -1165,7 +1165,8 @@ class Engine:
                     self._robots[origin] = (None, f"robots.txt of {p.netloc} answered with a redirect (HTTP {resp.status}), which is not followed, so it {UNCHECKED_MARK}; assumed disallowed", False)
                 elif resp.url and not fnbf_netguard.same_address(resp.url, robots_url):
                     answered_by = urllib.parse.urlsplit(resp.url).netloc.lower()
-                    self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered from another address ({answered_by[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
+                    where = "another host" if answered_by != p.netloc.lower() else "another address of the same host"
+                    self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered by {where} ({resp.url[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
                 elif 200 <= resp.status < 300 and (len(resp.body) > ROBOTS_MAX or resp.truncated):
                     # cut at the size limit: the rules of a file that was not read to its end are not guessed
                     self._robots[origin] = (None, f"robots.txt of {p.netloc} is longer than the {ROBOTS_MAX} byte read limit, so its rules are not guessed and it {UNCHECKED_MARK}; assumed disallowed", False)

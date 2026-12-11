@@ -319,10 +319,13 @@ class HopWalkTests(Base):
         eng, st = self.engine(net, sub="two")
         self.assertIn("ROBOTS_UNCHECKED", eng.fetch("https://paper.example/x")["refused"])
 
-    def test_a_robots_txt_redirected_inside_its_own_host_is_still_read(self):
+    def test_a_robots_txt_redirected_inside_its_own_host_is_no_answer_either(self):
         net = HopSite(robots_redirect={"https://paper.example/robots.txt": "https://paper.example/other/robots.txt"})
         eng, st = self.engine(net)
-        self.assertIn("source", eng.fetch("https://paper.example/page"))
+        out = eng.fetch("https://paper.example/page")
+        self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+        self.assertIn("another address of the same host", out["refused"])
+        self.assertNotIn("https://paper.example/page", net.calls)
 
     def test_http_and_https_are_two_origins_for_robots_txt(self):
         net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"})
