@@ -1,0 +1,43 @@
+{
+ "schema": "gbf.rules/1",
+ "name": "testimonials",
+ "version": 1,
+ "note": "Leads, never proof. A real happy customer can write a cliche; a cliche alone is weak.",
+ "template_phrases": [
+  "i was skeptical at first",
+  "i was sceptical at first",
+  "life[- ]changing",
+  "game[- ]changer",
+  "changed my life",
+  "best investment i('ve| have) ever made",
+  "quit my (9[- ]to[- ]5|job)",
+  "within (the first )?\\d+ (days|weeks)",
+  "if i can do it,? (so can|anyone)",
+  "highly recommend",
+  "worth every penny",
+  "no brainer",
+  "zmieni(ł|lo) moje życie",
+  "najlepsza inwestycja",
+  "polecam każdemu",
+  "na początku byłem sceptyczny"
+ ],
+ "unverifiable_name": "^[A-ZŁŚŻŹĆŃÓ][a-ząćęłńóśźż]+ [A-ZŁŚŻŹĆŃÓ]\\.?$|^[A-ZŁŚŻŹĆŃÓ]\\.? ?[A-ZŁŚŻŹĆŃÓ]\\.?$|^(anonymous|anon|a student|happy customer|student)$",
+ "near_duplicate_jaccard": 0.8,
+ "shingle_k": 4,
+ "burst": {
+  "window_days": 3,
+  "min_items": 5,
+  "share": 0.5
+ },
+ "photo_dhash_match": 6,
+ "confidence": {
+  "TESTIMONIAL_DUPLICATE": 0.7,
+  "TESTIMONIAL_TEMPLATE_ONE": 0.2,
+  "TESTIMONIAL_TEMPLATE_MANY": 0.45,
+  "TESTIMONIAL_BURST": 0.5,
+  "TESTIMONIAL_UNVERIFIABLE": 0.3,
+  "TESTIMONIAL_SAME_STUDENT": 0.6,
+  "TESTIMONIAL_PHOTO_REUSE": 0.7,
+  "AI_HEADSHOT_METADATA": 0.6
+ }
+}

@@ -1,0 +1,224 @@
+{
+ "schema": "bf.golden/1",
+ "pack": "money-claims",
+ "pack_version": 1,
+ "pack_sha256": "2a5148c54ca9394432a94ac9ff3ab2b253b4b4a99366b9c95622bad364b8026f",
+ "note": "Golden vectors for money-claims v1. SMBF and GBF must give exactly these answers.",
+ "vectors": [
+  {
+   "name": "income figure only",
+   "text": "I make $10,000/month with AI.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "INCOME_FIGURE"
+    ],
+    "categories": [
+     "income_claim"
+    ],
+    "confidence": 0.2,
+    "absence": [
+     "NO_THIRD_PARTY_RECORD"
+    ],
+    "returns": []
+   }
+  },
+  {
+   "name": "one category, two patterns",
+   "text": "Make $10k per month. Passive income, financial freedom!",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "INCOME_FIGURE",
+     "PASSIVE_INCOME"
+    ],
+    "categories": [
+     "income_claim"
+    ],
+    "confidence": 0.4,
+    "absence": [
+     "NO_THIRD_PARTY_RECORD"
+    ],
+    "returns": []
+   }
+  },
+  {
+   "name": "guarantee plus income",
+   "text": "Guaranteed profits: $500 a day, risk-free.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "INCOME_FIGURE",
+     "GUARANTEED"
+    ],
+    "categories": [
+     "income_claim",
+     "guarantee"
+    ],
+    "confidence": 0.52,
+    "absence": [
+     "NO_THIRD_PARTY_RECORD"
+    ],
+    "returns": []
+   }
+  },
+  {
+   "name": "signal selling",
+   "text": "Join my VIP signals group. BUY @ 1.0850 TP1 1.0900",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "SIGNAL_SELLING",
+     "SIGNAL_CALL"
+    ],
+    "categories": [
+     "trading_signals"
+    ],
+    "confidence": 0.4,
+    "absence": [
+     "NO_RISK_DISCLOSURE"
+    ],
+    "returns": []
+   }
+  },
+  {
+   "name": "advance fee",
+   "text": "Pay a small fee to unlock your withdrawal.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "UPFRONT_FEE"
+    ],
+    "categories": [
+     "advance_fee"
+    ],
+    "confidence": 0.4,
+    "absence": [],
+    "returns": []
+   }
+  },
+  {
+   "name": "recruitment",
+   "text": "Build your team and grow your downline. Rank advancement unlocks the bonus pool.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "RECRUITMENT_STRUCTURE"
+    ],
+    "categories": [
+     "pyramid"
+    ],
+    "confidence": 0.4,
+    "absence": [],
+    "returns": []
+   }
+  },
+  {
+   "name": "honest educational",
+   "text": "In this course you learn bookkeeping basics. No income is promised; results vary and there is risk.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [],
+    "categories": [],
+    "confidence": 0.0,
+    "absence": [],
+    "returns": []
+   }
+  },
+  {
+   "name": "polish passive income",
+   "text": "Zarabiaj przez sen! 20 000 zł na miesiąc, bez doświadczenia.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "INCOME_FIGURE",
+     "PASSIVE_INCOME",
+     "NO_JOB_NEEDED"
+    ],
+    "categories": [
+     "income_claim"
+    ],
+    "confidence": 0.4,
+    "absence": [
+     "NO_THIRD_PARTY_RECORD"
+    ],
+    "returns": []
+   }
+  },
+  {
+   "name": "implausible returns",
+   "text": "Our bot returns 15% per month, or 2% daily on autopilot.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [],
+    "categories": [],
+    "confidence": 0.0,
+    "absence": [
+     "NO_TIMEFRAME_OR_DRAWDOWN"
+    ],
+    "returns": [
+     "MONEY_RETURN_IMPLAUSIBLE",
+     "MONEY_RETURN_EXTREME"
+    ]
+   }
+  },
+  {
+   "name": "hard fact",
+   "text": "Total profit +340% this month. Account balance $48,210.",
+   "hard_facts": [
+    "ARITHMETIC_MISMATCH"
+   ],
+   "expect": {
+    "ids": [
+     "GAIN_SCREENSHOT_WORDS"
+    ],
+    "categories": [
+     "gain_proof"
+    ],
+    "confidence": 0.85,
+    "absence": [
+     "NO_RISK_DISCLOSURE",
+     "NO_TIMEFRAME_OR_DRAWDOWN",
+     "NO_THIRD_PARTY_RECORD"
+    ],
+    "returns": [
+     "MONEY_RETURN_EXTREME"
+    ]
+   }
+  },
+  {
+   "name": "pressure and affiliate",
+   "text": "Only 3 spots left, doors close tonight! Use my link example.com/join?ref=vex7",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "URGENCY",
+     "AFFILIATE_PARAM"
+    ],
+    "categories": [
+     "pressure",
+     "affiliate"
+    ],
+    "confidence": 0.36,
+    "absence": [],
+    "returns": []
+   }
+  },
+  {
+   "name": "verified record present",
+   "text": "I made $4,000 per month last year; see my broker statement and tax filing.",
+   "hard_facts": [],
+   "expect": {
+    "ids": [
+     "INCOME_FIGURE"
+    ],
+    "categories": [
+     "income_claim"
+    ],
+    "confidence": 0.2,
+    "absence": [],
+    "returns": []
+   }
+  }
+ ]
+}

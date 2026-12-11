@@ -1,0 +1,124 @@
+{
+  "schema": "bf.rulepack/1",
+  "name": "money-claims",
+  "version": 1,
+  "owner": "GBF (canonical text lives in the family plan); copies in SMBF (module money) and GBF",
+  "note": "Leads and evidence, never a verdict and never financial advice. A single pattern hit is at most 0.40 confidence; two independent categories at most 0.70; 0.85 or more needs a hard fact (arithmetic that does not reconcile, a reused screenshot, a regulator warning-list entry).",
+  "patterns": [
+    {
+      "id": "INCOME_FIGURE",
+      "category": "income_claim",
+      "flags": "i",
+      "regex": "(?:[$€£]|\\b(?:usd|eur|pln|gbp)\\b)\\s?\\d{1,3}(?:[ ,.]\\d{3})*(?:\\s?[kK])?\\s?(?:/|per|a|each|every)?\\s?(?:month|mo|week|day|year)|\\b\\d{1,3}(?:[ ,.]\\d{3})*\\s?(?:zł|pln|eur|usd)\\s?(?:/|na|per)?\\s?(?:mies|miesiąc|tydzień|dzień|month|week|day)",
+      "weight": 0.2
+    },
+    {
+      "id": "PASSIVE_INCOME",
+      "category": "income_claim",
+      "flags": "i",
+      "regex": "passive income|financial freedom|quit your (?:9[- ]?to[- ]?5|job)|laptop lifestyle|make money while you sleep|dochód pasywny|wolność finansowa|zarabiaj (?:w domu|przez sen)",
+      "weight": 0.25
+    },
+    {
+      "id": "GUARANTEED",
+      "category": "guarantee",
+      "flags": "i",
+      "regex": "guaranteed (?:returns?|profits?|income|results?)|risk[- ]free|can'?t lose|100% (?:win|accuracy|success)|gwarantowany zysk|bez ryzyka|pewny zysk",
+      "weight": 0.4
+    },
+    {
+      "id": "SIGNAL_SELLING",
+      "category": "trading_signals",
+      "flags": "i",
+      "regex": "vip signals?|signal group|copy my trades|copy trading|sygnały (?:vip|forex|krypto)|kopiuj moje transakcje",
+      "weight": 0.3
+    },
+    {
+      "id": "SIGNAL_CALL",
+      "category": "trading_signals",
+      "flags": "i",
+      "regex": "\\b(?:buy|long|short|entry|tp\\d?|sl)\\s*[:@]?\\s*\\$?\\d",
+      "weight": 0.15
+    },
+    {
+      "id": "GAIN_SCREENSHOT_WORDS",
+      "category": "gain_proof",
+      "flags": "i",
+      "regex": "p&l|pnl|profit today|account balance|total profit|\\+\\d{2,}\\s?%",
+      "weight": 0.15
+    },
+    {
+      "id": "URGENCY",
+      "category": "pressure",
+      "flags": "i",
+      "regex": "only \\d+ (?:spots?|seats?|places?) left|ends (?:tonight|today|in \\d+)|last chance|doors? clos(?:e|ing)|zostało (?:tylko )?\\d+ miejsc|tylko dzisiaj",
+      "weight": 0.2
+    },
+    {
+      "id": "AFFILIATE_PARAM",
+      "category": "affiliate",
+      "flags": "i",
+      "regex": "[?&](?:ref|aff|affiliate|referral|promo|subid|utm_campaign)=|use my (?:code|link)|mój kod rabatowy",
+      "weight": 0.2
+    },
+    {
+      "id": "UPFRONT_FEE",
+      "category": "advance_fee",
+      "flags": "i",
+      "regex": "(?:pay|deposit) (?:a )?(?:small )?(?:fee|deposit) to (?:unlock|withdraw|activate)|unlock your (?:account|withdrawal)",
+      "weight": 0.6
+    },
+    {
+      "id": "RECRUITMENT_STRUCTURE",
+      "category": "pyramid",
+      "flags": "i",
+      "regex": "build your team|downline|recruit (?:\\d+|new)|rank advancement|bonus pool",
+      "weight": 0.4
+    },
+    {
+      "id": "NO_JOB_NEEDED",
+      "category": "income_claim",
+      "flags": "i",
+      "regex": "no (?:experience|skills?|degree|technical skills?) (?:needed|required)|zero experience|bez doświadczenia",
+      "weight": 0.15
+    }
+  ],
+  "absence_flags": [
+    {
+      "id": "NO_RISK_DISCLOSURE",
+      "note": "a trading/investing promotion with no risk warning at all (the statement itself is not required to be long)"
+    },
+    {
+      "id": "NO_TIMEFRAME_OR_DRAWDOWN",
+      "note": "returns shown without period, drawdown, fees or number of trades"
+    },
+    {
+      "id": "NO_THIRD_PARTY_RECORD",
+      "note": "no broker statement, tax filing or independent verified track record offered"
+    }
+  ],
+  "thresholds": {
+    "monthly_return_implausible": 0.1,
+    "monthly_return_extreme": 0.3,
+    "note": "sustained monthly return above 10% is a flag (confidence 0.60); above 30% is a strong flag (0.80); the claim, not the person, is flagged"
+  },
+  "screenshot_checks": [
+    "account id or username missing or fully masked",
+    "no date or time range",
+    "demo, paper or simulated account banner",
+    "currency or locale inconsistent with the claimed platform",
+    "numbers do not reconcile (profit, percent and balance disagree; use integer arithmetic)",
+    "OCR confidence varies sharply inside one number (edited digits)",
+    "cropped to hide balance, deposits or withdrawals",
+    "metadata shows an editor or a different creation date than claimed",
+    "same image found elsewhere under another name (manual reverse-image plan)"
+  ],
+  "verifiability_ladder": [
+    "broker or platform statement with account identity (best, user-supplied)",
+    "third-party verified track record link (lead)",
+    "tax or business filing (lead)",
+    "self-reported screenshot (weak)",
+    "testimonial only (none)"
+  ],
+  "regulator_leads": "Dated manual links, not queried automatically: national financial regulator warning lists, ESMA/FCA/SEC/KNF notices, consumer-protection office notices. Each lead must carry the date it was looked up."
+}

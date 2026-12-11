@@ -1,0 +1,92 @@
+{
+ "block_list": [
+  {
+   "type": "domain",
+   "value": "course.example.com",
+   "reason": "P1 MISLEADING"
+  },
+  {
+   "type": "domain",
+   "value": "pay.example.com",
+   "reason": "checkout of the same funnel"
+  },
+  {
+   "type": "domain",
+   "value": "course.example.com",
+   "reason": "listed twice on purpose"
+  },
+  {
+   "type": "domain",
+   "value": "aff.example.net",
+   "reason": "affiliate link behind a free resource"
+  },
+  {
+   "type": "account",
+   "value": "@fictional_coach",
+   "reason": "same funnel"
+  }
+ ],
+ "formats": {
+  "txt": "# GBF local block list: evidence in the report; nothing was reported or blocked on any platform\ndomain\tcourse.example.com\tP1 MISLEADING\ndomain\tpay.example.com\tcheckout of the same funnel\ndomain\tcourse.example.com\tlisted twice on purpose\ndomain\taff.example.net\taffiliate link behind a free resource\naccount\t@fictional_coach\tsame funnel\n",
+  "domains": "# GBF local block list: one domain per line\naff.example.net\ncourse.example.com\npay.example.com\n",
+  "ublock": "! GBF local block list (uBlock filters); import it yourself\n||aff.example.net^\n||course.example.com^\n||pay.example.com^\n"
+ },
+ "collect": {
+  "texts": [
+   "Buy at https://pay.example.com/checkout?x=1 and see https://www.course.example.com/ and https://example.org/page"
+  ],
+  "links": [
+   "https://tools.example.net/list?ref=vex7"
+  ],
+  "result": [
+   {
+    "domain": "course.example.com",
+    "roles": [
+     "page"
+    ],
+    "examples": [
+     "https://www.course.example.com/"
+    ]
+   },
+   {
+    "domain": "example.org",
+    "roles": [
+     "page"
+    ],
+    "examples": [
+     "https://example.org/page"
+    ]
+   },
+   {
+    "domain": "pay.example.com",
+    "roles": [
+     "checkout"
+    ],
+    "examples": [
+     "https://pay.example.com/checkout?x=1"
+    ]
+   },
+   {
+    "domain": "tools.example.net",
+    "roles": [
+     "affiliate"
+    ],
+    "examples": [
+     "https://tools.example.net/list?ref=vex7"
+    ]
+   }
+  ]
+ },
+ "handles_in": [
+  "follow @fictional_coach and @fictional_coach and a@example.com and @other_one"
+ ],
+ "handles": [
+  "fictional_coach",
+  "other_one"
+ ],
+ "empty_formats": {
+  "txt": "# GBF local block list: evidence in the report; nothing was reported or blocked on any platform\n",
+  "domains": "# GBF local block list: one domain per line\n",
+  "ublock": "! GBF local block list (uBlock filters); import it yourself\n"
+ }
+}

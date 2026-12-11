@@ -1,0 +1,22 @@
+{
+ "schema": "bf.rules/1",
+ "name": "trend",
+ "version": 1,
+ "note": "Thresholds of the trend module (TBF). Leads about how a topic or a post is being pushed, never proof of a campaign: an organic wave looks pushed when many real people react to one event, and a pushed wave can carry a true claim.",
+ "young_account_days": 30,
+ "min_posts": 2,
+ "low_sample_posts": 30,
+ "low_sample_signal_cap": 0.6,
+ "shingle_k": 4,
+ "clone_jaccard": 0.7,
+ "sync": {"window_minutes": 15, "min_posts": 5, "min_handles": 4, "share_conf": [[0.6, 0.7], [0.4, 0.5], [0.25, 0.3]]},
+ "young": {"min_known_accounts": 3, "share_conf": [[0.5, 0.6], [0.3, 0.4], [0.2, 0.25]]},
+ "clones": {"min_posts": 3, "share_conf": [[0.5, 0.8], [0.3, 0.6], [0.15, 0.4]]},
+ "links": {"min_posts_with_links": 5, "min_handles": 3, "share_conf": [[0.8, 0.5], [0.6, 0.35]]},
+ "nicks": {"min_cluster": 3, "min_handles": 5, "digits_tail": 4, "stem_min_len": 5, "share_conf": [[0.5, 0.5], [0.3, 0.35]]},
+ "entropy": {"min_timed_posts": 20, "below": 0.35, "confidence": 0.2},
+ "paid": {"confidence": 0.15, "markers": ["#ad", "#sponsored", "#gifted", "#paidpartnership", "paid partnership", "sponsored post", "post sponsorowany", "wsp\u00f3\u0142praca reklamowa"]},
+ "label": {"pushed_at": 0.7, "mixed_at": 0.35},
+ "platform_domains": ["x.com", "twitter.com", "t.co", "facebook.com", "fb.com", "fb.watch", "instagram.com", "tiktok.com", "youtube.com", "youtu.be", "linkedin.com", "threads.net", "threads.com", "reddit.com", "bsky.app", "t.me", "mastodon.social", "bit.ly", "tinyurl.com", "goo.gl", "ow.ly", "is.gd", "cutt.ly", "lnkd.in"],
+ "second_level": ["co.uk", "org.uk", "ac.uk", "gov.uk", "com.pl", "org.pl", "net.pl", "gov.pl", "edu.pl", "com.au", "net.au", "co.jp", "com.br", "com.ua", "co.nz", "com.tr", "co.in"]
+}

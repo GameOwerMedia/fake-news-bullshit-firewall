@@ -36,11 +36,16 @@ py-modules = [
   "fnbf", "fnbf_check", "fnbf_claims", "fnbf_crossexam", "fnbf_evidence", "fnbf_extract", "fnbf_fetch", "fnbf_ifcn",
   "fnbf_install", "fnbf_integrations", "fnbf_mcp", "fnbf_media", "fnbf_media_worker", "fnbf_netguard", "fnbf_render", "fnbf_schema", "fnbf_verify",
   "fnbf_deep", "fnbf_gate", "fnbf_handles", "fnbf_netfetch", "fnbf_proc", "fnbf_reach", "fnbf_research", "fnbf_store",
-  "fnbf_quote", "fnbf_screenshot",
+  "fnbf_quote", "fnbf_screenshot", "fnbf_modules", "fnbf_trend", "fnbf_deepfake",
+  "fnbf_guru", "fnbf_guru_business", "fnbf_guru_content", "fnbf_guru_domains", "fnbf_guru_funnel", "fnbf_guru_money", "fnbf_guru_shot", "fnbf_guru_testimonials",
 ]
 
 [tool.setuptools.package-data]
 fnbf_data = ["*.json"]
+
+# The rule packs of the shared modules (guru, trend). Next to the scripts they are found in rules/; after pip install they are at <sys.prefix>/share/fnbf/rules.
+[tool.setuptools.data-files]
+"share/fnbf/rules" = ["skills/fake-news-bullshit-firewall/scripts/rules/money-claims.json", "skills/fake-news-bullshit-firewall/scripts/rules/funnel.json", "skills/fake-news-bullshit-firewall/scripts/rules/testimonials.json", "skills/fake-news-bullshit-firewall/scripts/rules/trend.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
