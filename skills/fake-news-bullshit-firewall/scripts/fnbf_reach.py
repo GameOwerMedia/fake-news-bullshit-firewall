@@ -409,8 +409,26 @@ class _TextExtractor(HTMLParser):
         self._len += len(data)
 
 
+TITLE_MAX = 200                                   # an unclosed <title> is cut here: the rest of the page is the page, not the title
+_TITLE_OPEN = re.compile(r"<title\b[^>]{0,200}>", re.I)
+_TITLE_CLOSE = re.compile(r"</title\b", re.I)
+
+
+def _close_open_title(html: str) -> str:
+    """A <title> that is never closed would swallow the whole rest of the page into the title (an HTML parser reads everything
+    up to </title> as the title's text): it is closed after TITLE_MAX characters, so the page text after it is still read."""
+    last = None
+    for last in _TITLE_OPEN.finditer(html):
+        pass
+    if last is None or _TITLE_CLOSE.search(html, last.end()):
+        return html
+    cut = last.end() + TITLE_MAX
+    return html[:cut] + "</title>" + html[cut:]
+
+
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
     """Readable text plus page metadata. Raises _Budget if the page takes too long to parse."""
+    html = _close_open_title(html)
     ex = _TextExtractor()
     deadline = time.monotonic() + budget
     for i in range(0, len(html), 32768):

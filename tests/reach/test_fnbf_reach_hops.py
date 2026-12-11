@@ -255,6 +255,28 @@ def test_a_title_that_is_a_bot_check_counts_wherever_it_sits_in_the_document():
     assert res["status"] == "OK"
 
 
+def test_an_unclosed_title_is_cut_and_does_not_swallow_the_text_of_the_page():
+    wall = "<p>Checking your browser before accessing the site. This takes a few seconds.</p>"
+    html = "<html><head><title>Home" + " x" * 150 + "<body>" + wall
+    page = cr.html_to_text(html)
+    assert len(page["title"]) <= cr.TITLE_MAX and "checking your browser" in page["text"].lower()
+    closed = cr.html_to_text("<html><head><title>Plain title</title></head><body><p>Body text.</p></body></html>")
+    assert (closed["title"], closed["text"]) == ("Plain title", "Body text.")
+    assert cr.html_to_text("<title>" + "t" * 1000 + "</title><p>Body.</p>")["title"] == "t" * 300           # a closed title is as before
+    big = "<title" * 40000                                        # no closing angle bracket anywhere: no quadratic scan
+    cr.html_to_text(big, budget=5.0)
+
+
+def test_a_not_found_page_with_an_unclosed_title_is_a_bot_check_only_when_what_a_visitor_reads_says_so():
+    wall = "<p>Checking your browser before accessing the site. This takes a few seconds.</p>"
+    res, _ = web_of("<html><head><title>Not found" + " x" * 150 + "<body>" + wall, status=404)
+    assert res["status"] == "PLATFORM_BLOCKED"
+    res, _ = web_of("<html><head><title>Not found" + " x" * 150 + "<body><p>This page is gone.</p>", status=404)
+    assert res["status"] == "NOT_FOUND"
+    res, _ = web_of("<html><head><title>Just a moment...<body><p>This page is gone.</p>", status=404)
+    assert res["status"] == "PLATFORM_BLOCKED"                    # the title itself holds the strong phrase
+
+
 # ------------------------------------------------------------------------------------------------ names that cannot be encoded, names that do not exist
 
 @pytest.mark.parametrize("url", ["https://exa..mple.com/x", "https://" + "a" * 70 + ".example.com/x", "https://bad" + chr(0xFFFD) + ".example.com/x",
