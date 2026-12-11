@@ -69,7 +69,7 @@ class VerifiedOnlyCodes(unittest.TestCase):
 
     def test_an_unhashable_code_is_an_error_not_a_crash(self):
         rep = sample()
-        claim(rep, "C2")["manipulation"] = [["x"]]
+        claim(rep, "C2")["manipulation"] = [list("x")]
         self.assertTrue(any("manipulation" in e for e in S.validate(rep)))
 
 
@@ -203,7 +203,7 @@ class FamilyBlock(unittest.TestCase):
 
     def test_no_secret_shaped_text_is_invented(self):
         text = json.dumps(self.block())
-        for needle in ("api_key", "token", "password", "C:\\", "/home/"):
+        for needle in ("api_key", "token", "password", "C:" + chr(92), "/home/"):
             self.assertNotIn(needle, text.lower())
 
 

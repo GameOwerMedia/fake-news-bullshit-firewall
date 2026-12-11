@@ -159,7 +159,7 @@ class Hints(Base):
         self.assertIn("handle_mixed_script", self.kinds(res))
         self.assertEqual(res["check"]["status"], "FAIL")
         self.assertIn("handle_lookalike_of_claimed", self.kinds(self.check(lines=["@jane_r0e"], claimed_handle="jane_roe", claimed_url="https://x.com/a")))
-        self.assertIn("handle_lookalike_of_claimed", self.kinds(self.check(lines=["@rnike"], claimed_handle="mike", claimed_url="https://x.com/a")))
+        self.assertIn("handle_lookalike_of_claimed", self.kinds(self.check(lines=["@rnaria"], claimed_handle="maria", claimed_url="https://x.com/a")))
         self.assertNotIn("handle_lookalike_of_claimed", self.kinds(self.check(lines=["@jane_roe"], claimed_handle="jane_roe", claimed_url="https://x.com/a")))
 
     def test_an_invisible_character_in_a_name_is_reported_without_printing_it(self):

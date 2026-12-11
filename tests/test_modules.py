@@ -282,7 +282,7 @@ class Guru(Base):
     def test_mcp_never_takes_a_path_and_drops_the_keys_that_name_a_file(self):
         schema = next(t[3] for t in fnbf_mcp.TOOLS if t[0] == "analyze_guru")
         self.assertFalse({"path", "file", "folder", "dir", "base_dir", "screenshots", "photo"} & set(schema["properties"]))
-        out = fnbf_mcp.analyze_guru(text=SALES, testimonials=[{"id": "t1", "name": "Fictional Customer", "text": "Great!", "photo": "C:/nowhere/photo.png"}])
+        out = fnbf_mcp.analyze_guru(text=SALES, testimonials=[{"id": "t1", "name": "Fictional Customer", "text": "Great!", "photo": "photo-that-must-not-be-read.png"}])
         self.assertEqual(out["result"]["status"], "OK")
         self.assertNotIn("photo", json.dumps(out["result"]["data"].get("testimonials", {})))
         inputs, _ = M.guru_inputs({"text": "x", "testimonials": [{"id": "t", "photo": "a.png"}], "screenshots": [{"file": "b.png"}], "base_dir": "."})
