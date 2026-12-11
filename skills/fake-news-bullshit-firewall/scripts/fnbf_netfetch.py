@@ -25,8 +25,11 @@ What this reference fetcher guarantees
   * proxy environment variables are ignored, no cookie jar, caller-supplied Cookie, Authorization and
     Proxy-Authorization headers are dropped;
   * response size is capped (compressed and decompressed), redirects are capped, every socket operation has a timeout,
-    and one overall deadline covers the name lookup, every address tried, every redirect hop and every chunk of the body,
-    so a body that is sent one byte at a time cannot run for hours;
+    and one overall deadline covers the name lookup, every address tried, every redirect hop, the status line and headers
+    and every read of the body: before each connect and each read the socket gets only the time that is left, and a timer
+    closes the connection at the deadline, so a peer that sends one byte just inside the timeout cannot keep a call alive;
+  * the number of name lookups that are still waiting is capped, so names that never answer cannot pile up threads;
+  * with follow_redirects=False a 3xx answer is returned as it is and the caller walks the chain itself;
   * only GET and HEAD.
 """
 from __future__ import annotations
@@ -55,6 +58,8 @@ DEFAULT_MAX_BYTES = 2_000_000
 DEFAULT_MAX_REDIRECTS = 5
 DEFAULT_DEADLINE = 60.0
 MAX_ADDRESSES_TRIED = 3          # of the checked addresses of one host, so many black-holed records cannot stretch one hop
+MAX_LOOKUPS = 8                  # name lookups that may still be waiting at one time (a lookup cannot be cancelled)
+_LOOKUP_SLOTS = threading.BoundedSemaphore(MAX_LOOKUPS)
 CHUNK = 65536
 ALLOWED_PORTS = _ng.ALLOWED_PORTS      # information only: the rule is enforced in fnbf_netguard.port_problem
 ALLOWED_METHODS = ("GET", "HEAD")
@@ -128,7 +133,13 @@ def _resolve(host: str, port: int) -> list[str]:
 
 
 def _resolve_within(resolve, host: str, port: int, seconds: float) -> list[str]:
-    """Run the name lookup, but stop waiting for it when the overall deadline has passed (the lookup thread is a daemon)."""
+    """Run the name lookup, but stop waiting for it when the overall deadline has passed. A lookup cannot be cancelled, so the
+    ones that are still waiting are counted: when MAX_LOOKUPS of them are stuck, a new lookup is refused with a timeout status
+    instead of starting one more thread."""
+    if seconds <= 0:
+        raise FetchError(f"overall deadline reached before looking up {host}", "TIMEOUT")
+    if not _LOOKUP_SLOTS.acquire(blocking=False):
+        raise FetchError(f"{MAX_LOOKUPS} name lookups are still waiting for an answer: not looking up {host}", "TIMEOUT")
     box: dict = {}
 
     def work():
@@ -136,9 +147,15 @@ def _resolve_within(resolve, host: str, port: int, seconds: float) -> list[str]:
             box["addrs"] = resolve(host, port)
         except BaseException as exc:  # noqa: BLE001 - handed to the caller below, nothing is lost
             box["exc"] = exc
-    t = threading.Thread(target=work, daemon=True)
-    t.start()
-    t.join(max(0.05, seconds))
+        finally:
+            _LOOKUP_SLOTS.release()
+    try:
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+    except BaseException:
+        _LOOKUP_SLOTS.release()
+        raise
+    t.join(seconds)
     if t.is_alive():
         raise FetchError(f"overall deadline reached while looking up {host}", "TIMEOUT")
     if "exc" in box:
@@ -147,20 +164,64 @@ def _resolve_within(resolve, host: str, port: int, seconds: float) -> list[str]:
 
 
 def _open(scheme: str, host: str, ip: str, port: int, timeout: float):
-    """One connection to an already-checked address. SNI and Host stay the original host name."""
+    """One connection to an already-checked address. SNI and Host stay the original host name. The socket is attached to the
+    connection before the TLS handshake starts, so the deadline timer of http_get can close it while a peer dribbles the
+    handshake; a connection whose deadline timer fired while it was connecting is closed at once."""
+    def gone(conn, sock):
+        fired = getattr(conn, "fnbf_fired", None)
+        if fired is not None and fired.is_set():
+            sock.close()
+            raise socket.timeout("overall deadline reached while connecting")
+
     if scheme == "https":
         conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
 
         def connect(conn=conn):
             sock = _ng.guarded_create_connection((ip, port), conn.timeout)
-            conn.sock = conn._context.wrap_socket(sock, server_hostname=host)
+            gone(conn, sock)
+            conn.sock = conn._context.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False)
+            gone(conn, conn.sock)
+            conn.sock.do_handshake()
     else:
         conn = http.client.HTTPConnection(host, port, timeout=timeout)
 
         def connect(conn=conn):
-            conn.sock = _ng.guarded_create_connection((ip, port), conn.timeout)
+            sock = _ng.guarded_create_connection((ip, port), conn.timeout)
+            gone(conn, sock)
+            conn.sock = sock
     conn.connect = connect
     return conn
+
+
+def _watch(conn, seconds: float, fired: threading.Event) -> threading.Timer:
+    """Close the connection when the overall deadline passes. A blocking read cannot be interrupted any other way, and every
+    single read of a dribbling peer would otherwise get a fresh timeout."""
+    def fire():
+        fired.set()
+        sock = getattr(conn, "sock", None)
+        if sock is None:
+            return
+        for step in (lambda: sock.shutdown(socket.SHUT_RDWR), sock.close):
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - the socket may be closed already, or a stand-in without these calls
+                pass
+    t = threading.Timer(max(seconds, 0.0), fire)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def _shrink(conn, deadline_at: float, clock) -> float:
+    """Give the socket only the time that is left before the next read. Returns the time left (<= 0 when it has run out)."""
+    left = deadline_at - clock()
+    sock = getattr(conn, "sock", None)
+    if sock is not None and left > 0:
+        try:
+            sock.settimeout(left)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return left
 
 
 def _decode_body(raw: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool]:
@@ -178,22 +239,21 @@ def _decode_body(raw: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool
     raise FetchError(f"unsupported content-encoding {enc!r}", "BAD_RESPONSE")
 
 
-def _read_body(resp, conn, max_bytes: int, deadline_at: float, clock, host: str) -> bytes:
-    """Read at most max_bytes + 1 bytes in chunks. Every chunk may wait only as long as the overall deadline has left,
-    and the read is given up when the deadline passes (a body that is sent one byte at a time)."""
+def _read_body(resp, conn, max_bytes: int, deadline_at: float, clock, host: str, fired: threading.Event) -> bytes:
+    """Read at most max_bytes + 1 bytes. Each read is one receive (read1) that may wait only as long as the overall deadline
+    has left, and the deadline is looked at after every read: a peer that sends one byte just inside the timeout cannot
+    keep the call alive. A read that ends because the deadline timer closed the connection is a timeout, not a short body."""
+    read = getattr(resp, "read1", None) or resp.read
     chunks, total = [], 0
     while total <= max_bytes:
-        left = deadline_at - clock()
-        if left <= 0:
+        if _shrink(conn, deadline_at, clock) <= 0 or fired.is_set():
             raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
-        sock = getattr(conn, "sock", None)
-        if sock is not None:
-            try:
-                sock.settimeout(left)
-            except (OSError, ValueError):
-                pass
-        chunk = resp.read(min(CHUNK, max_bytes + 1 - total))
+        chunk = read(min(CHUNK, max_bytes + 1 - total))
+        if fired.is_set():
+            raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
         if not chunk:
+            if getattr(resp, "length", None):                 # the peer closed before the announced length
+                raise http.client.IncompleteRead(b"".join(chunks), resp.length)
             break
         chunks.append(chunk)
         total += len(chunk)
@@ -204,9 +264,10 @@ USER_AGENT = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://
 
 
 def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-                 max_redirects: int = DEFAULT_MAX_REDIRECTS, deadline: float = DEFAULT_DEADLINE, clock=time.monotonic,
-                 resolver=None, opener=None):
-    """Build an ``http_get`` function. ``deadline`` is the limit for the whole call, redirects included.
+                 max_redirects: int = DEFAULT_MAX_REDIRECTS, follow_redirects: bool = True,
+                 deadline: float = DEFAULT_DEADLINE, clock=time.monotonic, resolver=None, opener=None):
+    """Build an ``http_get`` function. ``deadline`` is the limit for the whole call, redirects included. With
+    ``follow_redirects=False`` a 3xx answer is returned as it is (the caller walks the chain and checks every hop itself).
     ``clock``, ``resolver`` and ``opener`` exist for tests."""
     resolve = resolver or _resolve
     open_conn = opener or _open
@@ -247,56 +308,75 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             path = urllib.parse.quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")
             if p.query:
                 path += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
-            conn, last_err = None, None
-            for a in addrs[:MAX_ADDRESSES_TRIED]:
-                if clock() > deadline_at:
-                    raise FetchError(f"overall deadline reached while connecting to {host}", "TIMEOUT")
+            conn, last_err, timer, fired = None, None, None, threading.Event()
+            try:
+                for a in addrs[:MAX_ADDRESSES_TRIED]:
+                    left = deadline_at - clock()
+                    if left <= 0:                 # nothing is connected with no time left
+                        raise FetchError(f"overall deadline reached while connecting to {host}", "TIMEOUT")
+                    fired = threading.Event()
+                    try:
+                        conn = open_conn(p.scheme, host, a, port, min(timeout, left))
+                        conn.fnbf_fired = fired
+                        left = deadline_at - clock()
+                        if left <= 0:
+                            raise socket.timeout("overall deadline reached")
+                        timer = _watch(conn, left, fired)
+                        conn.request(method, path, headers=hdrs)
+                        _shrink(conn, deadline_at, clock)
+                        resp = conn.getresponse()
+                        break
+                    except _ng.Refused as exc:        # the peer re-check after the connect
+                        raise Refused(f"{host}: {exc}") from None
+                    except socket.timeout:
+                        last_err = FetchError(f"timeout contacting {host}", "TIMEOUT")
+                    except ssl.SSLError as exc:
+                        last_err = FetchError(f"TLS failure for {host}: {str(exc)[:80]}", "TLS")
+                    except (OSError, http.client.HTTPException, ValueError) as exc:
+                        last_err = FetchError(f"{type(exc).__name__} contacting {host}: {str(exc)[:80]}", "CONNECT")
+                    if fired.is_set():
+                        last_err = FetchError(f"overall deadline reached while contacting {host}", "TIMEOUT")
+                    if timer is not None:
+                        timer.cancel()
+                        timer = None
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                    conn = None
+                else:
+                    raise last_err or FetchError(f"could not connect to {host}", "CONNECT")
                 try:
-                    conn = open_conn(p.scheme, host, a, port, min(timeout, max(1.0, deadline_at - clock())))
-                    conn.request(method, path, headers=hdrs)
-                    resp = conn.getresponse()
-                    break
-                except _ng.Refused as exc:        # the peer re-check after the connect
-                    raise Refused(f"{host}: {exc}") from None
+                    status = resp.status
+                    rh = {}
+                    for k, v in resp.getheaders():
+                        k = k.lower()
+                        rh[k] = f"{rh[k]}, {v}" if k in rh else v
+                    if follow_redirects and status in (301, 302, 303, 307, 308) and rh.get("location"):
+                        nxt = urllib.parse.urljoin(current, rh["location"])
+                        if p.scheme == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
+                            raise Refused("redirect downgrade from https to http is refused")
+                        chain.append(current)
+                        current = nxt
+                        continue
+                    raw = b"" if method == "HEAD" else _read_body(resp, conn, max_bytes, deadline_at, clock, host, fired)
+                except FetchError:                    # Refused (guard, downgrade) must stay what it is, not become "reading"
+                    raise
                 except socket.timeout:
-                    last_err = FetchError(f"timeout contacting {host}", "TIMEOUT")
-                except ssl.SSLError as exc:
-                    last_err = FetchError(f"TLS failure for {host}: {str(exc)[:80]}", "TLS")
-                except (OSError, http.client.HTTPException) as exc:
-                    last_err = FetchError(f"{type(exc).__name__} contacting {host}: {str(exc)[:80]}", "CONNECT")
-                if conn is not None:
+                    raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
+                except (OSError, http.client.HTTPException, ValueError) as exc:
+                    if fired.is_set():
+                        raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT") from None
+                    raise FetchError(f"{type(exc).__name__} reading {host}: {str(exc)[:80]}", "CONNECT") from None
+                finally:
                     try:
                         conn.close()
                     except Exception:
                         pass
-                conn = None
-            else:
-                raise last_err or FetchError(f"could not connect to {host}", "CONNECT")
-            try:
-                status = resp.status
-                rh = {}
-                for k, v in resp.getheaders():
-                    k = k.lower()
-                    rh[k] = f"{rh[k]}, {v}" if k in rh else v
-                if status in (301, 302, 303, 307, 308) and rh.get("location"):
-                    nxt = urllib.parse.urljoin(current, rh["location"])
-                    if p.scheme == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
-                        raise Refused("redirect downgrade from https to http is refused")
-                    chain.append(current)
-                    current = nxt
-                    continue
-                raw = b"" if method == "HEAD" else _read_body(resp, conn, max_bytes, deadline_at, clock, host)
-            except FetchError:                    # Refused (guard, downgrade) must stay what it is, not become "reading"
-                raise
-            except socket.timeout:
-                raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
-            except (OSError, http.client.HTTPException) as exc:
-                raise FetchError(f"{type(exc).__name__} reading {host}: {str(exc)[:80]}", "CONNECT") from None
             finally:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+                if timer is not None:
+                    timer.cancel()
             body, cut = _decode_body(raw[:max_bytes + 1], rh.get("content-encoding", ""), max_bytes)
             return Response(status, rh, body, current, cut or len(raw) > max_bytes, chain)
         raise FetchError("too many redirects", "TOO_MANY_REDIRECTS")

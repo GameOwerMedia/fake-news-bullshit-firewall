@@ -348,3 +348,193 @@ def test_a_name_lookup_that_never_returns_ends_at_the_deadline():
     finally:
         release.set()
     assert e.value.code == "TIMEOUT" and "deadline" in str(e.value) and time.monotonic() - t0 < 3
+
+
+# ------------------------------------------------------------------------------------------------ real sockets: a peer that never stops sending
+
+def _dribbling_server(prefix: bytes, body_bytes: int, gap: float):
+    """A server on 127.0.0.1 that sends ``prefix`` and then ``body_bytes`` single bytes, ``gap`` seconds apart, and then waits."""
+    import socketserver
+    import threading
+    import time
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            try:
+                self.request.recv(4096)
+                for b in prefix:
+                    self.request.sendall(bytes([b]))
+                    time.sleep(gap)
+                for _ in range(body_bytes):
+                    self.request.sendall(b"x")
+                    time.sleep(gap)
+                time.sleep(6)
+            except OSError:
+                pass
+
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+    srv = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def _local_fetcher(srv, **kw):
+    import http.client
+
+    def opener(scheme, host, ip, port, timeout):
+        return http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=timeout)
+    return nf.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=opener, **kw)
+
+
+def test_a_body_dribbled_one_byte_inside_the_read_timeout_ends_at_the_deadline_on_a_real_socket():
+    import time
+    srv = _dribbling_server(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n", 60, 0.15)
+    try:
+        f = _local_fetcher(srv, timeout=5, deadline=1.0)
+        t0 = time.monotonic()
+        with pytest.raises(nf.FetchError) as e:
+            f("http://example.com/", "GET", {})
+        assert e.value.code == "TIMEOUT" and "deadline" in str(e.value)
+        assert time.monotonic() - t0 < 3.5
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_status_line_and_headers_dribbled_one_byte_at_a_time_end_at_the_deadline_on_a_real_socket():
+    import time
+    srv = _dribbling_server(b"HTTP/1.1 200 OK\r\nX-Padding: " + b"a" * 200 + b"\r\n\r\n", 0, 0.15)
+    try:
+        f = _local_fetcher(srv, timeout=5, deadline=1.0)
+        t0 = time.monotonic()
+        with pytest.raises(nf.FetchError) as e:
+            f("http://example.com/", "GET", {})
+        assert e.value.code == "TIMEOUT" and "deadline" in str(e.value)
+        assert time.monotonic() - t0 < 3.5
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_connection_that_closes_before_the_announced_length_is_an_error_not_a_short_body():
+    import socketserver
+    import threading
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.recv(4096)
+            self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nshort")
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+    srv = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        f = _local_fetcher(srv, timeout=5, deadline=5)
+        with pytest.raises(nf.FetchError) as e:
+            f("http://example.com/", "GET", {})
+        assert "IncompleteRead" in str(e.value)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_whole_body_is_still_returned_on_a_real_socket():
+    import socketserver
+    import threading
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.recv(4096)
+            self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+    srv = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = _local_fetcher(srv, timeout=5, deadline=5)("http://example.com/", "GET", {})
+        assert r.status == 200 and r.body == b"hello"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# ------------------------------------------------------------------------------------------------ the time that is left is all a connect may get
+
+def test_a_connect_gets_only_the_time_that_is_left_even_when_less_than_a_second_remains():
+    clk = _Tick()
+    hosts = ["93.184.216.34", "93.184.216.35"]
+    f, tried = _slow_fetcher(clk, None, step=39.5, hosts=hosts, deadline=40)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and len(tried) == 2
+    assert tried[0][1] == 20 and tried[1][1] == pytest.approx(0.5)
+
+
+def test_no_connection_is_opened_when_no_time_is_left():
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, None, step=0, hosts=["93.184.216.34"], deadline=60)
+    clk.t = 0
+    f2 = nf.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=lambda *a: pytest.fail("no connection may be opened"),
+                         clock=clk, deadline=0)
+    with pytest.raises(nf.FetchError) as e:
+        f2("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT"
+    assert tried == []
+
+
+def test_a_lookup_with_no_time_left_does_not_start_a_thread():
+    def resolver(host, port):
+        pytest.fail("the lookup must not start")
+    with pytest.raises(nf.FetchError) as e:
+        nf._resolve_within(resolver, "example.com", 443, 0)
+    assert e.value.code == "TIMEOUT"
+    with pytest.raises(nf.FetchError):
+        nf._resolve_within(resolver, "example.com", 443, -3)
+
+
+# ------------------------------------------------------------------------------------------------ name lookups that never answer
+
+def test_stuck_name_lookups_are_capped_and_the_cap_is_given_back_when_they_end():
+    import threading
+    release = threading.Event()
+
+    def hang(host, port):
+        release.wait(20)
+        return ["93.184.216.34"]
+    stuck = nf.make_fetcher(resolver=hang, opener=lambda *a: pytest.fail("no connection may be opened"), deadline=0.2)
+    codes, messages = [], []
+    try:
+        for n in range(nf.MAX_LOOKUPS + 1):
+            with pytest.raises(nf.FetchError) as e:
+                stuck(f"https://stuck{n}.example/", "GET", {})
+            codes.append(e.value.code)
+            messages.append(str(e.value))
+        assert codes == ["TIMEOUT"] * (nf.MAX_LOOKUPS + 1)
+        assert all("deadline" in m for m in messages[:nf.MAX_LOOKUPS])
+        assert "still waiting" in messages[-1]                 # the cap was reached: no new thread was started
+    finally:
+        release.set()
+    f, log = fetcher([FakeResponse(200, [], b"ok")])
+    import time
+    for _ in range(100):                                       # the stuck lookups end, their slots are free again
+        try:
+            assert f("https://example.com/", "GET", {}).body == b"ok"
+            break
+        except nf.FetchError:
+            f, log = fetcher([FakeResponse(200, [], b"ok")])
+            time.sleep(0.05)
+    else:
+        pytest.fail("the lookup slots were not given back")
+
+
+# ------------------------------------------------------------------------------------------------ redirects handed back to the caller
+
+def test_with_follow_redirects_off_a_redirect_answer_is_returned_as_it_is():
+    f, log = fetcher([FakeResponse(302, [("Location", "https://other.example/x")], b"moved")], follow_redirects=False)
+    r = f("https://example.com/a", "GET", {})
+    assert r.status == 302 and r.headers["location"] == "https://other.example/x" and r.url == "https://example.com/a"
+    assert len(log) == 1 and r.redirects == []
+    f, log = fetcher([FakeResponse(302, [("Location", "https://other.example/x")], b""), FakeResponse(200, [], b"end")])
+    assert f("https://example.com/a", "GET", {}).url == "https://other.example/x" and len(log) == 2
