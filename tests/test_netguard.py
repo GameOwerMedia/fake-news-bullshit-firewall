@@ -106,6 +106,11 @@ class IpRuleTests(unittest.TestCase):
         for u in ("https://news.example.com/a", "http://93.184.216.34/x", "https://[2606:4700:4700::1111]/"):
             self.assertIsNone(F.url_problem(u), u)
 
+    def test_a_trailing_dot_does_not_hide_a_local_name_or_an_address(self):
+        for u in ("http://localhost./", "http://127.0.0.1./x", "http://printer.local./", "http://10.0.0.5./", "https://metadata.internal./latest"):
+            self.assertTrue(G.url_problem(u), u)
+        self.assertIsNone(G.url_problem("https://news.example.com./a"))
+
 
 class ResolveTests(unittest.TestCase):
     def fake_dns(self, mapping):

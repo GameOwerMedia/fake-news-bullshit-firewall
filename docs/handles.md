@@ -21,6 +21,11 @@ does not prove that no such account exists anywhere.
   Two checks in one process must be 60 seconds apart.
 - **No fan-out.** Sites are named explicitly, at most 8 per run; there is no "all" and no wildcard. One request per site, no retries, sequential,
   2 seconds between requests to one host.
+- **The gates hold on every path.** The probe is sent only inside `check_username` or the rule self-test, which ask for the opt-in, the purpose,
+  one name and the 60 second pause first; the one-site function refuses any other caller (`GATE_REQUIRED`) and any name that is not one plain name, and the
+  pause is checked and set under one lock.
+- **The name cannot choose where the request goes.** A name is matched against the whole of the site's name rule, and a rule may put the name in a host
+  only as its first label (`{name}.example.org`); a dot in a name never turns into a second host label.
 - **Stop on the first refusal.** The run stops at the first `BLOCKED`; the other sites are reported `SKIPPED_AFTER_BLOCK`.
 - **Evidence about a name on a site, never an identity claim.** The same name on another site proves nothing about who owns either account.
   Use it to test a claim ("the post says this is the project's account"), not to find a person.
@@ -36,9 +41,9 @@ does not prove that no such account exists anywhere.
 |---|---|
 | `EXISTS` | The site answered with its own positive marker for this exact name. Status 200 alone is never enough. |
 | `NOT_FOUND` | The site gave its documented absence signal. |
-| `INVALID_NAME` | The name cannot exist there (it fails the site's name rule). No request is made. |
-| `BLOCKED` | 401, 403, 407, 429, 451, 999, a login redirect, a consent wall or a challenge page. Never read as absence. |
-| `UNKNOWN` | Anything else: timeout, 5xx, odd page, conflicting signals, no positive marker, a refused address, or "cannot be checked without login" (with the reason). |
+| `INVALID_NAME` | The name cannot exist there (it fails the whole of the site's name rule, or would change the host of the address). No request is made. |
+| `BLOCKED` | 401, 403, 407, 429, 451, 999, a redirect to a login page (also `login.php`), a page that asks the visitor to sign in, a consent wall or a challenge page. Never read as absence. |
+| `UNKNOWN` | Anything else: timeout, 5xx, odd page, conflicting signals, no positive marker, a redirect to the front page or to another page of the site, an empty JSON answer that is not the documented empty list, a refused address, or "cannot be checked without login" (with the reason). |
 
 Exit codes: 0 every site gave a definite state; 3 a report was produced but some site was `BLOCKED` or `UNKNOWN`; 2 refused or bad usage; 4 internal error.
 
