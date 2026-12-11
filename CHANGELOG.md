@@ -5,6 +5,25 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.4.0] - unreleased
 
 ### Added
+- The family contract (docs/verdict-scale.md, "The family block"): `fnbf_schema.family_block(report)` and `fnbf.py family REPORT [--write]` project a report as `bf.verdict/1` (`firewall: "fnbf"`,
+  `label: null`, level 0-999, parts as shares of the level, findings, signals, limits). A final report can carry the block under `family`; it is refreshed when the report is saved, dropped from a draft, and
+  `validate` refuses a stored block that no longer matches its report. The arithmetic of the level is unchanged: `examples/sample-report.json` is still 824.
+- Schema, backward compatible: the optional checks `checks.spread` (trend) and `checks.screenshot`, accepted when present and not part of a new claim skeleton; the manipulation codes
+  `SYNTHETIC_MEDIA` and `FAKE_SCREENSHOT`, accepted only together with at least one REFUTES evidence or a PRIMARY source; `ai_signals` carry `confidence` and `modality`. A confirmed code counts as any flag (+100, at most 300 per claim).
+- `fnbf.py quote find "<words>" --speaker "<public figure or organisation>"` (docs/quotes.md): an offline research plan for a QUOTE claim (normalised words and their fingerprint, exact-phrase and negation queries,
+  the order in which to look for the first record, the IFCN fact-checkers last, `fnbf_verify.py quote` for the word-by-word comparison). The attribution status is a suggestion; a private person's words stay context. MCP tool `find_quote`.
+- `fnbf.py screenshot IMAGE` (docs/media.md): offline hints for a screenshot (the shape of the name for the platform, look-alike characters, a verification mark in a name, dates and counters that cannot be right, editor or AI tags,
+  weak rendering notes), the text from `--ocr-text`, a stored OCR result or the optional OCR child process, a manual reverse-image plan, stored in `checks.screenshot`. No pixel is decoded and nothing leaves the machine. MCP tool `check_screenshot` (the image as base64, never a path).
+- Shared modules of the Bullshit Firewall family (docs/modules.md, docs/shared-rules.md), copied byte for byte apart from the `fnbf_` prefix, with their tests, fixtures and rule packs (`scripts/rules`, installed to `share/fnbf/rules`):
+  - `fnbf.py trend --posts FILE [--report R --claim ID]` (docs/trend.md): is a topic pushed? Young accounts, synchronised times, text clones, link concentration, look-alike names, entropy of the hours, labelled paid promotion;
+    ORGANIC_LIKELY, MIXED or PUSHED_LIKELY with the sample size (under 30 posts: low sample, at most MIXED). Stored in `checks.spread`; it is context and adds 0 points. MCP tool `analyze_trend`.
+  - `fnbf.py guru` (`--text-file`, `--inputs`, `--screenshot`, `--blocklist-format txt|domains|ublock`, `--to-report`): evidence about a course, a coach or a "make money" seller, from text you saved; never financial advice, never a verdict,
+    never bought, signed up, logged in, clicked or submitted. The promises it drafts become UNCHECKED claims (G1, G2, ...) that go through the normal verification; the guru signals are not part of the level. MCP tool `analyze_guru` (no path argument).
+    The `domains` export is the GBF format byte for byte.
+  - `fnbf.py deepfake` and MCP `analyze_deepfake`: a skeleton that returns the provenance already read and SKIPPED ("not implemented in 0.4.0") for the pixel and audio detectors. It adds no signal of its own.
+  - `fnbf.py doctor` lists the optional tools of the modules. The MCP server now offers 22 tools.
+- Tests: the copied tests of the shared modules (run by pytest, and by the unittest suite through `tests/test_shared_modules_pytest.py`), the hash table check and an import scan of the module copies
+  (`tests/test_shared_modules.py`), the FNBF wiring (`tests/test_modules.py`), and the tests of the family block, the schema, quote find and the screenshot mode. All offline.
 - Deep research and the answer gate (docs/research.md): `fnbf.py research` (init, from-report, plan, results, search, fetch, add-text, tag, read, evidence,
   attach, gaps, stop, next-round, status) and `fnbf.py gate check|judge-pack`. Search results come from the host agent's own tool; `FNBF_SEARXNG_URL`
   names the user's own SearXNG instance; no search result page is scraped. The gate marks (or with `--strict` removes) sentences that no stored
@@ -20,6 +39,7 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
   smoke runs of the new commands, GitHub Actions pinned by commit SHA.
 
 ### Changed
+- The scale is written as 0-999 everywhere (docs/verdict-scale.md, NOTICE and the docstring of `fnbf_render.py` named a scale ten times too large, a leftover of another tool's scale); text only, the arithmetic did not change.
 - One address rule: the research and reader modules fetch through `fnbf_netfetch`, a thin adapter over `fnbf_netguard`. The guard now also refuses every port
   except 80 and 443; the reference fetchers it replaces were looser (ports 8080 and 8443; some mapped and NAT64 forms judged by their embedded IPv4).
 - `research fetch` reads robots.txt of the host first, with the policy of `check` (the token `FNBF`, else `*`; 4xx no rules; 5xx or no answer: the page is not

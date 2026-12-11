@@ -377,11 +377,16 @@ def _family_signals(report: dict) -> list:
                 add(sig, None)
         spread = (c.get("checks") or {}).get("spread")
         if isinstance(spread, dict) and spread.get("band") in SPREAD_BANDS:
-            conf = spread.get("confidence")
-            out.append({"kind": "SPREAD_" + spread["band"],
-                        "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 1 else None,
-                        "modality": "text", "evidence": [f"claim {c.get('id')}"],
+            # The band is a summary without a confidence of its own (null): the confidences are the module's own signals below, and counting both would count one thing twice.
+            out.append({"kind": "SPREAD_" + spread["band"], "confidence": None, "modality": "text", "evidence": [f"claim {c.get('id')}"],
                         "note": "context only: a pushed claim can still be true, so the spread adds 0 points"})
+            for s in spread.get("signals") or []:
+                if isinstance(s, dict) and s.get("kind"):
+                    conf = s.get("confidence")
+                    out.append({"kind": str(s["kind"]),
+                                "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 1 else None,
+                                "modality": "text", "evidence": [str(x)[:300] for x in (s.get("evidence") or []) if isinstance(x, (str, int, float))][:5],
+                                "note": "context only, 0 points: " + str(s.get("note") or "")[:200]})
         shot = (c.get("checks") or {}).get("screenshot")
         if isinstance(shot, dict):
             for h in shot.get("hints") or []:

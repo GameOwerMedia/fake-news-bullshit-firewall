@@ -188,12 +188,15 @@ class FamilyBlock(unittest.TestCase):
         c = claim(rep, "C4")
         c["ai_signals"] = [{"signal": "tool says generated", "tool": "x", "confidence": 0.8, "modality": "media", "note": "n"},
                            {"signal": "no confidence given"}]
-        c["checks"]["spread"] = {"status": "PARTIAL", "note": "", "band": "PUSHED_LIKELY", "confidence": 0.6}
+        c["checks"]["spread"] = {"status": "PARTIAL", "note": "", "band": "PUSHED_LIKELY", "confidence": 0.6,
+                                 "signals": [{"kind": "TREND_TEXT_CLONES", "confidence": 0.8, "evidence": ["12 of 40 posts are near-identical"], "note": "n"}]}
         sig = self.block(rep)["signals"]
         by = {s["kind"]: s for s in sig}
         self.assertEqual((by["tool says generated"]["confidence"], by["tool says generated"]["modality"]), (0.8, "media"))
         self.assertIsNone(by["no confidence given"]["confidence"])
-        self.assertEqual(by["SPREAD_PUSHED_LIKELY"]["confidence"], 0.6)
+        self.assertIsNone(by["SPREAD_PUSHED_LIKELY"]["confidence"])         # the band is a summary: the module's own signals carry the confidences
+        self.assertEqual(by["TREND_TEXT_CLONES"]["confidence"], 0.8)
+        self.assertTrue(by["TREND_TEXT_CLONES"]["note"].startswith("context only, 0 points"))
         self.assertIn("0 points", by["SPREAD_PUSHED_LIKELY"]["note"])
         for s in sig:
             self.assertEqual(set(s), {"kind", "confidence", "modality", "evidence", "note"})

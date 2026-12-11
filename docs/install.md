@@ -37,5 +37,8 @@ fnbf --version && fnbf doctor
 fnbf crossexam judges          # two-model cross-check setup, see docs/cross-exam.md
 ```
 
-MCP: the server answers `tools/list` with `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, `research_init`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`, `research_gaps`, `research_status`, `research_next_round`, `gate_check`, `read_public`, `find_quote`, `check_screenshot` (19 tools; none for the account check).
+The rule packs of the guru and trend modules are in `scripts/rules` (the installer copies the whole skill folder, so they come with it); after `pip install` they are at `<sys.prefix>/share/fnbf/rules`.
+`fnbf doctor` lists the optional tools of the modules (rapidocr, exiftool, c2patool). None is required.
+
+MCP: the server answers `tools/list` with `extract_claims`, `validate_report`, `render_report`, `crossexam_judges`, `crossexam_prompt`, `crossexam_merge`, `research_init`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`, `research_gaps`, `research_status`, `research_next_round`, `gate_check`, `read_public`, `find_quote`, `check_screenshot`, `analyze_trend`, `analyze_guru`, `analyze_deepfake` (22 tools; none for the account check).
 It needs the MCP SDK (`pip install "fnbf[mcp]"`, included by the installer). Tests: `tests/test_install.py` runs every target in a temporary home folder.

@@ -45,8 +45,8 @@ Plugin note: the plugin's MCP server starts with `python3`. On Windows, or where
 (for example `py` or the full path of python.exe) before starting Claude Code. The server needs no package: it uses the `mcp` SDK when that is
 installed and a built-in stdio server otherwise.
 
-What gets installed where, how to check it and how to remove it: docs/install.md. The MCP server offers 19 tools (the exact list is in docs/install.md):
-the offline ones (`extract_claims`, `validate_report`, `render_report`, `find_quote`, `check_screenshot`), three cross-check tools, nine research steps, `gate_check` and `read_public`, so a
+What gets installed where, how to check it and how to remove it: docs/install.md. The MCP server offers 22 tools (the exact list is in docs/install.md):
+the offline ones (`extract_claims`, `validate_report`, `render_report`, `find_quote`, `check_screenshot`, `analyze_trend`, `analyze_guru`, `analyze_deepfake`), three cross-check tools, nine research steps, `gate_check` and `read_public`, so a
 client without a shell can run the whole protocol. None of them is for the account check.
 
 ## Two-model cross-check in any agent
@@ -122,6 +122,22 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf_verify.py selftest
 As a skill: run the one-liner in "Install in one click", or copy `skills/fake-news-bullshit-firewall` into your agent's skills folder,
 and ask "fact-check this" with a link or pasted text. For agents that read `AGENTS.md`, see AGENTS.md. A stdio MCP server (`fnbf mcp`)
 exposes the offline tools, the cross-check and the research steps, the gate and the readers (not the account check); no tool takes a file or folder path or a program name (what each tool takes: docs/research.md, section MCP); it needs the optional SDK (`pip install "fnbf[mcp]"`, included by the installer).
+
+## Quotes, screenshots and the modules (0.4.0)
+
+All offline, all read-only, none logs in, clicks, buys or sends a request; each result is evidence for you to weigh, never a verdict.
+
+```bash
+fnbf quote find "<words>" --speaker "<public figure or organisation>"   # research plan for a QUOTE claim (docs/quotes.md)
+fnbf screenshot shot.png --claimed-handle someone --ocr-text "..."     # hints for a screenshot, stored in checks.screenshot (docs/media.md)
+fnbf trend --posts posts.json --report report.json --claim C1           # is a topic pushed? context, 0 points (docs/trend.md)
+fnbf guru --text-file page.txt --to-report report.json                  # a course or coach: evidence, claim drafts, never advice (docs/modules.md)
+fnbf deepfake --report report.json                                       # skeleton: provenance only, detectors not built (docs/modules.md)
+fnbf family report.json --write                                          # the bf.verdict/1 block of the family, scale 0-999 (docs/verdict-scale.md)
+```
+
+`trend`, `guru` and `deepfake` are one shared code with the sibling Bullshit Firewall tools, copied here with a hash table that a test checks (docs/shared-rules.md). A pushed claim can be true, so the spread adds 0 points;
+the guru signals are not part of the BULLSHIT LEVEL and the promises they find go through the normal verification as unchecked claims; the deepfake detectors for pixels and audio are planned, not built.
 
 ## Deep research, answer gate, account check, readers
 
@@ -214,6 +230,7 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf.py read github repo GameO
 | `research search` | Your query, to the SearXNG instance you named: through the address guard (a public address; an instance on a private home-network address is refused), or, only with `FNBF_SEARXNG_ALLOW_LOCALHOST=1`, to `localhost` or a loopback address. SECURITY.md has the details. |
 | `handle check` | One GET per named site, with the name you typed. |
 | `read` | One to six GETs to the source named in docs/readers.md; the URL to r.jina.ai only with `--allow-third-party jina`. |
+| `quote find`, `screenshot`, `trend`, `guru`, `deepfake`, `family` | Nothing. They read the text, the file or the posts you give them; the optional OCR and exiftool and c2patool run as local child processes on this machine. |
 | MCP server | Nothing by itself; its tools do what the commands above do. |
 
 ## Example
@@ -234,7 +251,7 @@ What the tests cover: the schema and verdict-scale rules, the level arithmetic, 
 clustering and quote checks, the command line, and repository hygiene (no email addresses in the repository, no sibling
 imports, no login or cookie code in the engine), the research engine and the answer gate on fictional pages, the readers and the account check
 on recorded fictional responses, and the wiring of those into `fnbf`, the report and the MCP server. The reader tests are written for pytest;
-`tests/test_reach_pytest.py` runs them inside the unittest suite and fails when pytest is missing (`FNBF_SKIP_REACH_PYTEST=1` skips it). What they do not measure: whether verdicts are correct.
+`tests/test_reach_pytest.py` runs them inside the unittest suite and fails when pytest is missing (`FNBF_SKIP_REACH_PYTEST=1` skips it); `tests/test_shared_modules_pytest.py` does the same for the copied tests of the shared modules, and `tests/test_shared_modules.py` checks their hash table. The modules are tested on fictional text, posts and a screenshot drawn by a script, with the network closed. What they do not measure: whether verdicts are correct.
 
 ## What the tests and CI cover
 

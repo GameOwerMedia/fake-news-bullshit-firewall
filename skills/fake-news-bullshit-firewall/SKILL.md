@@ -86,6 +86,12 @@ python "<skill-folder>/scripts/fnbf.py" research results|fetch|add-text|read|evi
 python "<skill-folder>/scripts/fnbf.py" gate check --run RUN --report-json report.json --strict-untagged [--strict] --out-report gated.json   # the answer gate
 python "<skill-folder>/scripts/fnbf.py" read sources|doctor|web|feed|github|wikipedia|wikidata|doi|... # public readers in one envelope (docs/readers.md)
 python "<skill-folder>/scripts/fnbf.py" handle check --name N --site github --purpose "..." --acknowledge-opt-in   # only on the user's explicit request (docs/handles.md)
+python "<skill-folder>/scripts/fnbf.py" quote find "<words>" --speaker "<public figure or organisation>" [--claimed-source U] [--claimed-date D]   # research plan for a QUOTE claim (docs/quotes.md)
+python "<skill-folder>/scripts/fnbf.py" screenshot <image> [--claimed-url U] [--claimed-date D] [--claimed-handle H] [--ocr-text T] [--report R --claim ID]   # hints for a screenshot, offline (docs/media.md)
+python "<skill-folder>/scripts/fnbf.py" trend --posts posts.json [--report R --claim ID]   # is a topic pushed? posts you collected; context only, 0 points (docs/trend.md)
+python "<skill-folder>/scripts/fnbf.py" guru --text-file page.txt [--to-report R] [--blocklist-format domains]   # a course or coach selling "how to make money" (docs/modules.md)
+python "<skill-folder>/scripts/fnbf.py" deepfake --report report.json                # skeleton: provenance already read; the detectors are not built (docs/modules.md)
+python "<skill-folder>/scripts/fnbf.py" family report.json [--write]                 # the bf.verdict/1 block of the family (docs/verdict-scale.md)
 python "<skill-folder>/scripts/fnbf.py" mcp                                      # stdio MCP server (optional: pip install "fnbf[mcp]")
 ```
 
@@ -96,8 +102,10 @@ snapshot, and the two-judge cross-examination protocol (`crossexam`, docs/cross-
 (docs/media.md): `check <video-url>` or `check --file clip.mp4` reads a public video (never behind a login, subscription or age check)
 with the optional tools present: keyframes, cuts, audio gaps, OCR of subtitles and tickers, a transcript, claims with timestamps and the words
 before and after them, and hints (a shorter version of earlier words, an edit inside a quote, an inset box, a ticker). Hints are aids, never
-a verdict; compare the full original recording. Reverse-image and earliest-appearance plans are manual links: open them yourself. Images
-from posts are not read yet.
+a verdict; compare the full original recording. Reverse-image and earliest-appearance plans are manual links: open them yourself.
+A screenshot of a post goes through `screenshot` (offline hints and a manual reverse-image plan, docs/media.md). The modules `trend`, `guru` and `deepfake`
+(docs/modules.md, one source shared with the other Bullshit Firewall tools, docs/shared-rules.md) are offline and read only what you hand them: they never log in,
+click, buy, submit a form or send a request, and their output is evidence for you to weigh, never a verdict.
 
 ## Workflow
 
@@ -181,14 +189,20 @@ never an identity claim.
 ### 5. Provenance checks
 Run the checks that fit the claim, and record each in the claim's `checks` with PASS, FAIL, PARTIAL or N/A.
 - **Quote**: find the full original; compare word by word (`fnbf_verify.py quote`); read the sentences
-  before and after; check language and translation; check who said it, where and when.
+  before and after; check language and translation; check who said it, where and when. `fnbf.py quote find` writes the research plan
+  (exact-phrase and negation queries, the order in which to look for the first record; docs/quotes.md); the attribution status it suggests is a suggestion, you decide.
 - **Numbers**: unit, base, period, geography, definition, rounding, absolute versus relative change, and
   whether the figure is from the source it is credited to (`fnbf_verify.py check` flags missing numbers).
 - **Dates and sequence**: when did it really happen, and did events happen in the order told?
 - **Context**: what comes before and after, what was the question asked, what was left out?
 - **Media**: first appearance (reverse image and video search, public archives), original author, place
   (landmarks, shadows, signage, weather), metadata when present (it can be stripped or forged), edits.
-  Report AI-generation signals as evidence under `ai_signals`; see rule 6.
+  Report AI-generation signals as evidence under `ai_signals`; see rule 6. For a screenshot of a post use `fnbf.py screenshot` (hints, `checks.screenshot`).
+  `fnbf.py deepfake` only returns the provenance you already read and says SKIPPED for the pixel and audio detectors: they do not exist in this release, and no file is declared real or synthetic.
+- **Spread** (optional): when a claim travels as a wave of posts, collect the public posts yourself and run `fnbf.py trend --posts posts.json --report report.json --claim C1`;
+  the result goes to `checks.spread` (band ORGANIC_LIKELY, MIXED or PUSHED_LIKELY with the sample size). It is context: it adds 0 points and a pushed claim can be true.
+- **Guru**: when the source is a course, coach or "how to make money" seller whose claims touch health, money, politics or events, `fnbf.py guru --text-file page.txt --to-report report.json`
+  adds the promises it finds as UNCHECKED claims (ids G1, G2, ...); each one goes through this workflow like any other claim. The guru signals are evidence, not part of the BULLSHIT LEVEL, and never financial advice.
 - **Manipulation**: tag patterns from docs/manipulation-patterns.md in `manipulation`.
 
 ### 6. Fact-checker cross-check

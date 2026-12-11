@@ -17,6 +17,9 @@ AI Influencer Bullshit Firewall; no code is imported from it.
   fnbf.py render report.json [--lang en|pl] [--out report.md]
   fnbf.py quote find "<words>" --speaker S [--claimed-source U] [--claimed-date D]   research plan for a QUOTE claim (docs/quotes.md)
   fnbf.py screenshot IMAGE [--claimed-url U] [--claimed-date D] [--claimed-handle H] [--ocr-text T]   offline hints for a screenshot (docs/media.md)
+  fnbf.py trend --posts FILE [--now T] [--report R --claim ID]   is a topic pushed? posts you collected (docs/trend.md)
+  fnbf.py deepfake [--report R | --provenance FILE | --file MEDIA]   provenance already read; detectors not implemented (docs/modules.md)
+  fnbf.py guru [--inputs FILE | --text-file F] [--blocklist-format F] [--to-report R]   a course or coach: evidence, never a verdict (docs/modules.md)
   fnbf.py family report.json [--write]   the bf.verdict/1 block for the other tools of the family (docs/shared-rules.md)
   fnbf.py check <url> | --text/--file    fetch a public page (or take pasted text), extract claims, write report.json + report.md
   fnbf.py check <video-url> | --file V  Phase 3: public video or media file -> frames, OCR, transcript, claims, media hints
@@ -113,6 +116,9 @@ def cmd_doctor(_a) -> int:
     snap = fnbf_ifcn.load()
     print(f"  IFCN snapshot     {snap['count']} signatories, retrieved {snap['retrieved']}" if snap else "  IFCN snapshot     missing (fnbf.py ifcn refresh)")
     for line in fnbf_integrations.report_lines():
+        print(line)
+    import fnbf_modules
+    for line in fnbf_modules.doctor_lines():
         print(line)
     return 0
 
@@ -243,6 +249,20 @@ def cmd_quote(a) -> int:
     return 0
 
 
+def _store_check(report_path: str, claim_id: str, key: str, check: dict) -> None:
+    """Put a check (checks.screenshot, checks.spread) into a claim of a report, keep the report valid, save it (report.md and a stored family block too)."""
+    rep = _load(report_path)
+    target = next((c for c in rep.get("claims", []) if isinstance(c, dict) and c.get("id") == claim_id), None)
+    if target is None:
+        raise CliError(f"{report_path} has no claim {claim_id!r}")
+    target.setdefault("checks", {})[key] = check
+    errs = fnbf_schema.validate(rep)
+    if errs:
+        raise CliError(f"{report_path} would not be valid with the {key} check ({len(errs)} problems): {errs[0]}")
+    _save(report_path, rep)
+    print(f"checks.{key} of claim {claim_id} written to {report_path}: {check['status']}", file=sys.stderr)
+
+
 def cmd_screenshot(a) -> int:
     import fnbf_screenshot
     if a.ocr_text is not None and a.ocr_json:
@@ -255,18 +275,106 @@ def cmd_screenshot(a) -> int:
     except fnbf_screenshot.ScreenshotError as exc:
         raise CliError(str(exc)) from None
     if a.report:
-        rep = _load(a.report)
-        target = next((c for c in rep.get("claims", []) if isinstance(c, dict) and c.get("id") == a.claim), None)
-        if target is None:
-            raise CliError(f"{a.report} has no claim {a.claim!r}")
-        target.setdefault("checks", {})["screenshot"] = res["check"]
-        errs = fnbf_schema.validate(rep)
-        if errs:
-            raise CliError(f"{a.report} would not be valid with the screenshot check ({len(errs)} problems): {errs[0]}")
-        _save(a.report, rep)
-        print(f"checks.screenshot of claim {a.claim} written to {a.report}: {res['check']['status']}", file=sys.stderr)
+        _store_check(a.report, a.claim, "screenshot", res["check"])
     print(json.dumps(res, ensure_ascii=False, indent=1) if a.json else fnbf_screenshot.render_text(res))
     return 0
+
+
+def _module_error(exc) -> "CliError":
+    return CliError(str(exc))
+
+
+def _print_module(res: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return
+    print(f"module {res['module']}: {res['status']}")
+    for s in res.get("signals", []):
+        print(f"  signal {s['confidence']:.2f} {s['kind']}" + (f" [{s['modality']}]" if s.get("modality") else "") + f": {'; '.join(s['evidence'])[:300]}")
+    for ld in res.get("leads", []):
+        print(f"  lead: {ld['label']}: {str(ld['url_or_plan'])[:200]} (manual)")
+    for x in res.get("limits", []):
+        print(f"  limit: {x}")
+
+
+def cmd_trend(a) -> int:
+    import fnbf_modules
+    try:
+        inputs, notes = fnbf_modules.trend_inputs(fnbf_modules.read_json(a.posts, "the posts file"))
+    except fnbf_modules.ModuleInputError as exc:
+        raise _module_error(exc) from None
+    if a.now:
+        inputs["now"] = a.now
+    res = fnbf_modules.run_module("trend", inputs, {"release": __version__})
+    res["limits"] = [*res.get("limits", []), *notes]
+    if a.report:
+        if not a.claim:
+            raise CliError("--report needs --claim: the id of the claim whose spread this is")
+        _store_check(a.report, a.claim, "spread", fnbf_modules.spread_check(res))
+    _print_module(res, a.json)
+    return 0 if res["status"] in ("OK", "NO_INPUT") else 1
+
+
+def cmd_deepfake(a) -> int:
+    import fnbf_media
+    import fnbf_modules
+    given = [x for x in (a.report, a.provenance, a.file) if x]
+    if len(given) != 1:
+        raise CliError("give one of --report REPORT, --provenance FILE or --file MEDIA")
+    try:
+        if a.file:
+            run = fnbf_media.Runner()
+            info, notices, ai = fnbf_media.provenance(Path(a.file), fnbf_media.tool_paths(), run)
+            raw = {"media": {"file": {"name": Path(a.file).name}, "provenance": info, "ai_signals": ai}}
+        else:
+            raw = fnbf_modules.read_json(a.report or a.provenance, "the file")
+        inputs = fnbf_modules.deepfake_input(raw)
+    except fnbf_modules.ModuleInputError as exc:
+        raise _module_error(exc) from None
+    res = fnbf_modules.run_module("deepfake", inputs, {"release": __version__})
+    _print_module(res, a.json)
+    return 0
+
+
+def cmd_guru(a) -> int:
+    import fnbf_guru
+    import fnbf_modules
+    try:
+        raw = fnbf_modules.read_json(a.inputs, "the inputs file") if a.inputs else {}
+        if not isinstance(raw, dict):
+            raise fnbf_modules.ModuleInputError("the inputs file must hold one JSON object")
+        if a.text_file:
+            raw["text"] = fnbf_modules.read_text(a.text_file, "the text file")
+        if a.html_file:
+            raw["html"] = fnbf_modules.read_text(a.html_file, "the html file")
+        if a.inputs:
+            raw.setdefault("base_dir", str(Path(a.inputs).resolve().parent))
+        if a.screenshot:
+            raw["screenshots"] = [{"file": f, "ocr_text": a.ocr_text, "claimed_date": a.claimed_date} for f in a.screenshot]
+        inputs, notes = fnbf_modules.guru_inputs(raw, allow_paths=True)
+    except fnbf_modules.ModuleInputError as exc:
+        raise _module_error(exc) from None
+    res = fnbf_modules.run_module("guru", inputs, fnbf_modules.host_ctx(__version__))
+    res["limits"] = [*res.get("limits", []), *notes]
+    if a.blocklist_format:
+        if res["status"] != "OK":
+            raise CliError(f"no block list: the guru module said {res['status']} ({(res.get('limits') or [''])[0]})")
+        print(fnbf_guru.blocklist(res, a.blocklist_format), end="")
+        return 0
+    if a.to_report:
+        path = Path(a.to_report)
+        rep = _load(a.to_report) if path.is_file() else fnbf_schema.new_report(a.title or "", a.url or "", "post")
+        if not path.is_file():
+            rep["subject"]["retrieved"] = dt.date.today().isoformat()
+        added = fnbf_modules.claims_from_guru(res, rep)
+        errs = fnbf_schema.validate(rep)
+        if errs:
+            raise CliError(f"{a.to_report} would not be valid with the drafted claims ({len(errs)} problems): {errs[0]}")
+        if added:
+            _save(a.to_report, rep)
+        print(f"{len(added)} claim(s) drafted from the guru text added to {a.to_report}" + (f": {', '.join(c['id'] for c in added)}" if added else ""), file=sys.stderr)
+    _print_module(res, a.json)
+    return 0 if res["status"] in ("OK", "NO_INPUT") else 1
 
 
 def cmd_check(a) -> int:
@@ -488,6 +596,27 @@ def main(argv=None) -> int:
     p.add_argument("--report", help="store the check in checks.screenshot of a claim of this report (needs --claim)")
     p.add_argument("--claim", help="the claim id for --report")
     p.set_defaults(fn=cmd_screenshot)
+    p = sub.add_parser("trend", help="is a topic or a post being pushed? from posts you collected from public pages (young accounts, synchronised times, text clones, link concentration); context, 0 points")
+    p.add_argument("--posts", required=True, help="a JSON file: a list of posts, or {posts, accounts, now}")
+    p.add_argument("--now", help="the time the account ages are counted to (default: the latest post)")
+    p.add_argument("--report", help="store the result in checks.spread of a claim of this report (needs --claim)")
+    p.add_argument("--claim", help="the claim id for --report")
+    p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_trend)
+    p = sub.add_parser("deepfake", help="skeleton: the provenance evidence (C2PA, container tags) already read, and SKIPPED for the detectors (not implemented in this release)")
+    p.add_argument("--report", help="an FNBF report with a media block (from fnbf.py check of a video or a media file)")
+    p.add_argument("--provenance", help="a JSON file with a provenance object")
+    p.add_argument("--file", help="a local media file: read its provenance with exiftool and c2patool when they are installed")
+    p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_deepfake)
+    p = sub.add_parser("guru", help="a course or coach that sells how to make money: evidence from the sales page, funnel, testimonials and screenshots; never a verdict, never financial advice")
+    p.add_argument("--inputs", help="a JSON file with the module inputs (text, html, pages, bio, products, links, testimonials, content_items, content_sources, archive)")
+    p.add_argument("--text-file", help="the pasted sales page or post as a text file")
+    p.add_argument("--html-file", help="the saved sales page as an HTML file (read as text; nothing is run or fetched)")
+    p.add_argument("--screenshot", action="append", help="an income screenshot (repeatable); give its text with --ocr-text, or OCR is used when installed")
+    p.add_argument("--ocr-text", help="the text of the screenshot(s)"); p.add_argument("--claimed-date", help="the date the screenshot is said to date from, YYYY-MM-DD")
+    p.add_argument("--blocklist-format", choices=("txt", "domains", "ublock"), help="print the local block list of the funnel's domains instead of the result (for your own screen; nothing is reported or blocked)")
+    p.add_argument("--to-report", help="add the claims the module drafted from the text as UNCHECKED claims of this report (created when missing)")
+    p.add_argument("--title"); p.add_argument("--url")
+    p.add_argument("--json", action="store_true"); p.set_defaults(fn=cmd_guru)
     p = sub.add_parser("quote", help="research plan for a QUOTE claim: where the first record of the words is (offline, nothing is searched)")
     qsub = p.add_subparsers(dest="quote_cmd", required=True)
     q = qsub.add_parser("find", help='quote find "<words>" --speaker "<public figure or organisation>" [--claimed-source U] [--claimed-date D]')

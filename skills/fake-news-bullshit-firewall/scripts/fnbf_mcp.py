@@ -14,6 +14,9 @@ Offline tools that give an agent the mechanical parts of a fact check.
   read_public(reader, args)          the public readers (web, feed, github, wikipedia, wikidata, ...)
   find_quote(words, speaker, claimed_source?, claimed_date?)   the research plan for a QUOTE claim (offline; nothing is searched)
   check_screenshot(image_base64, claimed_url?, claimed_date?, claimed_handle?, ocr_text?)   hints for a screenshot (offline; the image is passed as data, never as a path)
+  analyze_trend(posts, accounts?, now?)   is a topic pushed? from posts the agent collected (offline; context only, 0 points)
+  analyze_guru(text?, html?, pages?, bio?, products?, links?, testimonials?, content_items?, content_sources?, archive?)   a course or coach (offline; evidence, never a verdict)
+  analyze_deepfake(provenance?)   skeleton: the provenance evidence the agent already read; the detectors are not implemented (SKIPPED)
 NOT exposed over MCP, on purpose: the account (username) check, the opt-in third-party reader flag and any tool or
 file path as an argument. Runs are named by an id the server hands out; the server never takes a folder from the caller.
 
@@ -38,6 +41,7 @@ if str(HERE) not in sys.path:
 import fnbf_claims  # noqa: E402
 import fnbf_crossexam  # noqa: E402
 import fnbf_deep  # noqa: E402
+import fnbf_modules  # noqa: E402
 import fnbf_quote  # noqa: E402
 import fnbf_render  # noqa: E402
 import fnbf_schema  # noqa: E402
@@ -131,6 +135,45 @@ def check_screenshot(image_base64: str, claimed_url: str = "", claimed_date: str
             return {"error": str(exc).replace("image.bin", "the image")}
 
 
+def _module_tool(name: str, inputs: dict, notes: list) -> dict:
+    res = fnbf_modules.run_module(name, inputs, {"release": _version()})
+    res["limits"] = [*res.get("limits", []), *notes]
+    return {"result": res}
+
+
+def analyze_trend(posts: list, accounts: list | None = None, now: str = "") -> dict:
+    try:
+        inputs, notes = fnbf_modules.trend_inputs({"posts": posts, "accounts": accounts, "now": now or None})
+    except fnbf_modules.ModuleInputError as exc:
+        return {"error": str(exc)}
+    out = _module_tool("trend", inputs, notes)
+    out["spread_check"] = fnbf_modules.spread_check(out["result"])   # what fnbf.py trend --report would store in checks.spread
+    return out
+
+
+def analyze_guru(text: str = "", html: str = "", pages: list | None = None, bio: str = "", products: list | None = None, links: list | None = None,
+                 testimonials: list | None = None, content_items: list | None = None, content_sources: list | None = None, archive: list | None = None) -> dict:
+    """No path is taken: the texts and lists are the evidence itself (saved pages as text, testimonials without photo files); the screenshot
+    forensics of the module needs a file and is on the command line, or use check_screenshot with the image as data."""
+    raw = {"text": text, "html": html, "pages": pages, "bio": bio, "products": products, "links": links, "testimonials": testimonials,
+           "content_items": content_items, "content_sources": content_sources, "archive": archive}
+    try:
+        inputs, notes = fnbf_modules.guru_inputs({k: v for k, v in raw.items() if v not in (None, "")}, allow_paths=False)
+    except fnbf_modules.ModuleInputError as exc:
+        return {"error": str(exc)}
+    out = _module_tool("guru", inputs, notes)
+    out["claim_drafts"] = (out["result"].get("data") or {}).get("claim_drafts", [])   # they go through the usual verification as UNCHECKED claims
+    return out
+
+
+def analyze_deepfake(provenance: dict | None = None) -> dict:
+    try:
+        inputs = fnbf_modules.deepfake_input({"provenance": provenance} if provenance is not None else {})
+    except fnbf_modules.ModuleInputError as exc:
+        return {"error": str(exc)}
+    return _module_tool("deepfake", inputs, [])
+
+
 # The research, gate and reader tools live in fnbf_deep (one place for the CLI and MCP); named here so the table reads plainly.
 research_init, research_plan, research_results = fnbf_deep.mcp_research_init, fnbf_deep.mcp_research_plan, fnbf_deep.mcp_research_results
 research_fetch, research_read, research_evidence = fnbf_deep.mcp_research_fetch, fnbf_deep.mcp_research_read, fnbf_deep.mcp_research_evidence
@@ -189,6 +232,21 @@ TOOLS = (
      "base64 data (never a path); give ocr_text for the text checks.", check_screenshot,
      {"type": "object", "properties": {"image_base64": {"type": "string"}, "claimed_url": {"type": "string"}, "claimed_date": {"type": "string"},
                                        "claimed_handle": {"type": "string"}, "ocr_text": {"type": "string"}}, "required": ["image_base64"]}),
+    ("analyze_trend", "Is a topic or a post being pushed? From posts you collected from public pages ({id, platform, handle, time, text, links, account_age_days}): young accounts, "
+     "synchronised times, text clones, link or domain concentration, look-alike names, labelled paid promotion. ORGANIC_LIKELY, MIXED or PUSHED_LIKELY with the numbers and the "
+     "sample size (under 30 posts: at most MIXED). Context only: it adds 0 points and a pushed claim can still be true. Offline; at most 1000 posts.", analyze_trend,
+     {"type": "object", "properties": {"posts": {"type": "array", "items": {"type": "object"}}, "accounts": {"type": "array", "items": {"type": "object"}}, "now": {"type": "string"}},
+      "required": ["posts"]}),
+    ("analyze_guru", "A course or coach that sells how to make money: evidence from the sales-page text, the funnel pages as text, testimonials, course material compared with free sources, "
+     "the bio and links, with a confidence per signal; never a verdict and never financial advice. Claim drafts it finds go through the usual verification. Offline: it never buys, "
+     "signs up, logs in or clicks, and takes no path.", analyze_guru,
+     {"type": "object", "properties": {"text": {"type": "string"}, "html": {"type": "string"}, "pages": {"type": "array", "items": {"type": "object"}}, "bio": {"type": "string"},
+                                       "products": {"type": "array"}, "links": {"type": "array"}, "testimonials": {"type": "array", "items": {"type": "object"}},
+                                       "content_items": {"type": "array", "items": {"type": "object"}}, "content_sources": {"type": "array", "items": {"type": "object"}},
+                                       "archive": {"type": "array", "items": {"type": "object"}}}}),
+    ("analyze_deepfake", "Skeleton of the deepfake module: returns the provenance evidence you already read (a C2PA manifest, container tags) and says plainly that the pixel and audio "
+     "detectors are not implemented in this release (SKIPPED). It never decides that a file is or is not synthetic.", analyze_deepfake,
+     {"type": "object", "properties": {"provenance": {"type": "object"}}}),
     ("read_public", "Read one public source through the guarded fetcher (reader: " + ", ".join(sorted(fnbf_deep.READERS)) + ").",
      read_public, {"type": "object", "properties": {"reader": {"type": "string", "enum": sorted(fnbf_deep.READERS)}, "args": {"type": "array", "items": {"type": "string"}}}, "required": ["reader", "args"]}),
 )

@@ -28,6 +28,16 @@ Built: yt-dlp (public videos only), ffprobe, ffmpeg cuts, audio and keyframes, r
 splice, inset and ticker hints, manual reverse-image and earliest-appearance plans, exiftool and c2patool when present. Still open:
 images from posts (gallery-dl, registered, not wired), detector plug-ins for `ai_signals`, speaker diarisation.
 
+### Added in 0.4.0, and what is still later
+Built in 0.4.0: `quote find` (docs/quotes.md), the offline screenshot mode and `checks.screenshot` (docs/media.md), the spread check `trend` (docs/trend.md), the `guru` module and the `deepfake` skeleton
+(docs/modules.md), the family block `bf.verdict/1` and the 0-999 scale note (docs/verdict-scale.md), shared code with the sibling tools (docs/shared-rules.md).
+Planned, not built:
+- Pixel, frame and audio deepfake detectors, lip-sync and voice-clone checks (the full video module of the family); they will be added to the shared source and copied here.
+- A data file of famous misattributed quotes (`misattributed-quotes.json`) for `quote find`; today the plan only tells you where to look.
+- A data file of user-interface eras (`ui-eras.json`) for the screenshot mode, so that a layout can be compared with the platform of the claimed date.
+- OCR of video thumbnails, and the reuse of photos as a check in the account-name field (not for private persons).
+- The review-ring engine, which belongs to the sibling tool for profiles.
+
 ## Phase 4: cross-examination (protocol built in Phase 2: docs/cross-exam.md; automatic judge runs stay with the host agent)
 Optional second opinion from two judges of different model families (pattern from the sibling's cross-examination:
 refuse the same family, show disagreements, never average, hard facts beat a judge, evidence in an untrusted-data block).

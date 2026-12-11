@@ -95,6 +95,12 @@ mistakes; a splice is only found when the longer original is in the same video. 
 textured content; a television screen or a window in the scene can look like one. Picture-in-picture is normal in news: the hint asks a
 human to check where the inset comes from, nothing more.
 
+## Deepfake detectors (skeleton)
+
+`fnbf.py deepfake` and the MCP tool `analyze_deepfake` return the provenance the steps above already read (C2PA manifest, container tags, the AI signals that were scored) and the status
+SKIPPED for the pixel and audio detectors, with the reason "not implemented in 0.4.0". They are planned (docs/ROADMAP.md). No file is declared real or synthetic, and a missing manifest proves nothing.
+See docs/modules.md.
+
 ## Screenshots (`fnbf.py screenshot`)
 
 A screenshot of a post, a message or a page is checked offline: the image stays on this machine and nothing is uploaded or queried.

@@ -88,7 +88,7 @@ class SkillTests(unittest.TestCase):
         import argparse
         import io
         import contextlib
-        known = {"doctor", "claims", "intake", "template", "validate", "level", "render", "check", "mcp", "aibf", "evidence", "ifcn", "crossexam", "attribution", "research", "gate", "handle", "read", "family", "quote", "screenshot"}
+        known = {"doctor", "claims", "intake", "template", "validate", "level", "render", "check", "mcp", "aibf", "evidence", "ifcn", "crossexam", "attribution", "research", "gate", "handle", "read", "family", "quote", "screenshot", "trend", "deepfake", "guru"}
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             try:

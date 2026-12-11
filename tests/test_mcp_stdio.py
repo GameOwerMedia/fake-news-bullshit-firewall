@@ -21,7 +21,8 @@ from helpers import ROOT, SCRIPTS
 
 EXPECTED = {"extract_claims", "validate_report", "render_report", "crossexam_judges", "crossexam_prompt", "crossexam_merge",
             "research_init", "research_plan", "research_results", "research_fetch", "research_read", "research_evidence",
-            "research_gaps", "research_status", "research_next_round", "gate_check", "read_public", "find_quote", "check_screenshot"}
+            "research_gaps", "research_status", "research_next_round", "gate_check", "read_public", "find_quote", "check_screenshot",
+            "analyze_trend", "analyze_guru", "analyze_deepfake"}
 HAS_SDK = importlib.util.find_spec("mcp") is not None
 
 
