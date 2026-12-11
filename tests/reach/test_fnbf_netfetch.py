@@ -662,3 +662,53 @@ def test_a_body_is_never_returned_as_complete_when_the_deadline_timer_fired_duri
     with pytest.raises(nf.FetchError) as e:
         f("https://example.com/a", "GET", {})
     assert e.value.code == "TIMEOUT"
+
+
+def test_a_body_that_stops_after_the_headers_of_a_connection_close_answer_ends_at_the_deadline_on_a_real_socket():
+    """After the headers of a Connection: close answer the connection object no longer holds its socket (the response does), so the
+    timer and the shrinking of the read timeout must be bound to the socket itself."""
+    import time
+    srv = _dribbling_server(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n", 0, 0.01)
+    try:
+        f = _local_fetcher(srv, timeout=5, deadline=1.0)
+        t0 = time.monotonic()
+        with pytest.raises(nf.FetchError) as e:
+            f("http://example.com/", "GET", {})
+        assert e.value.code == "TIMEOUT"
+        assert time.monotonic() - t0 < 3.5
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_the_read_timeout_of_a_closing_answer_is_cut_to_the_time_left_before_every_read_on_a_real_socket():
+    import socketserver
+    import threading
+    import time
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            try:
+                self.request.recv(4096)
+                self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n")
+                time.sleep(0.8)
+                self.request.sendall(b"x")
+                time.sleep(6)
+            except OSError:
+                pass
+
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+    srv = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        f = _local_fetcher(srv, timeout=5, deadline=1.0)
+        t0 = time.monotonic()
+        with pytest.raises(nf.FetchError) as e:
+            f("http://example.com/", "GET", {})
+        assert e.value.code == "TIMEOUT"
+        assert time.monotonic() - t0 < 1.5            # the second read may wait for the 0.2 s that are left, not for the 1 s the first read was given
+    finally:
+        srv.shutdown()
+        srv.server_close()

@@ -231,12 +231,18 @@ def _open(scheme: str, host: str, ip: str, port: int, timeout: float):
     return conn
 
 
+def _socket_of(conn):
+    """The socket of a connection. After the headers of an answer that closes the connection (a `Connection: close` body) the
+    connection object lets go of its socket and the response holds it, so the socket is remembered when the request is sent."""
+    return getattr(conn, "fnbf_sock", None) or getattr(conn, "sock", None)
+
+
 def _watch(conn, seconds: float, fired: threading.Event) -> threading.Timer:
     """Close the connection when the overall deadline passes. A blocking read cannot be interrupted any other way, and every
     single read of a dribbling peer would otherwise get a fresh timeout."""
     def fire():
         fired.set()
-        sock = getattr(conn, "sock", None)
+        sock = _socket_of(conn)
         if sock is None:
             return
         for step in (lambda: sock.shutdown(socket.SHUT_RDWR), sock.close):
@@ -253,7 +259,7 @@ def _watch(conn, seconds: float, fired: threading.Event) -> threading.Timer:
 def _shrink(conn, deadline_at: float, clock) -> float:
     """Give the socket only the time that is left before the next read. Returns the time left (<= 0 when it has run out)."""
     left = deadline_at - clock()
-    sock = getattr(conn, "sock", None)
+    sock = _socket_of(conn)
     if sock is not None and left > 0:
         try:
             sock.settimeout(left)
@@ -367,6 +373,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                             raise socket.timeout("overall deadline reached")
                         timer = _watch(conn, left, fired)
                         conn.request(method, path, headers=hdrs)
+                        conn.fnbf_sock = getattr(conn, "sock", None)       # kept: the connection drops it after the headers of a closing answer
                         _shrink(conn, deadline_at, clock)
                         resp = conn.getresponse()
                         break

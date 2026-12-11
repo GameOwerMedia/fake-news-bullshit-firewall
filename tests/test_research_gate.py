@@ -961,7 +961,8 @@ class HostileInputTests(unittest.TestCase):
         big = "<p>" + ("word " * 800000) + "</p>"
         tmp, st, eng, _ = mini_run({})
         with tmp:
-            eng.http_get = lambda u: {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": big.encode()}
+            eng.http_get = lambda u: ({"status": 404, "headers": {}, "url": u, "body": b""} if u.endswith("/robots.txt")
+                                      else {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": big.encode()})
             res = self.timed(lambda: eng.fetch("https://big.example/p"), 60)
             self.assertLessEqual(res["chars"], cs.MAX_TEXT_CHARS)
             self.assertLessEqual(st.source_meta(res["source"])["bytes"], cs.MAX_RAW_BYTES)

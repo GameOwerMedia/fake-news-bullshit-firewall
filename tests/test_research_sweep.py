@@ -298,14 +298,16 @@ class HopWalkTests(Base):
         eng.fetch("http://a.example/two")
         self.assertEqual([c for c in net.calls if c.endswith("robots.txt")], ["https://a.example/robots.txt", "http://a.example/robots.txt"])
 
-    def test_a_robots_txt_longer_than_the_read_limit_loses_its_last_line_and_its_cut_rule(self):
+    def test_a_robots_txt_longer_than_the_read_limit_is_not_read_as_rules_whatever_the_cut_falls_on(self):
         head = b"User-agent: *\n"
         body = head + b"#" * (cr.ROBOTS_MAX - len(head) - 12) + b"\n" + b"Disallow: /private\n"
         self.assertGreater(len(body), cr.ROBOTS_MAX)
         self.assertTrue(body[:cr.ROBOTS_MAX].endswith(b"Disallow: /"))        # the limit falls in the middle of a rule that would close the whole site
-        net = HopSite(robots={"big.example": body})
-        eng, st = self.engine(net)
-        self.assertIn("source", eng.fetch("https://big.example/news"))
+        eng, st = self.engine(HopSite(robots={"big.example": body}))
+        self.assertIn("ROBOTS_UNCHECKED", eng.fetch("https://big.example/news")["refused"])
+        body = head + b"#" * (cr.ROBOTS_MAX - len(head) - 1) + b"\n" + b"Disallow: /private\n"      # the cut falls on a line end
+        eng, st = self.engine(HopSite(robots={"big.example": body}), sub="edge")
+        self.assertIn("ROBOTS_UNCHECKED", eng.fetch("https://big.example/news")["refused"])
 
 
 class SharedFetcherTests(Base):
@@ -954,6 +956,18 @@ class RobotsLimitTests(Base):
         self.assertFalse(eng._robots_allows("https://b.example/x")[0])
         self.assertFalse(eng._robots_allows("https://b.example/y")[0])
         self.assertEqual(net.calls.count("https://b.example/robots.txt"), 1)
+
+    def test_a_failed_search_keeps_its_slot_and_a_retry_does_not_free_it(self):
+        def failing(text):
+            raise cr.FetchError("search backend down")
+        eng, st = self.engine(None, budgets={"queries": 2})
+        eng.search = failing
+        for _ in range(2):
+            with self.assertRaises(cr.ResearchError):
+                eng.run_query("harbour ferry timetable")
+        self.assertEqual(st.meta()["counters"]["queries"], 2)
+        with self.assertRaises(cr.BudgetExceeded):                 # both slots are spent by the two failed tries
+            eng.run_query("harbour ferry timetable")
 
     def test_a_scheme_in_capitals_does_not_hide_a_step_from_https_to_http(self):
         net = HopSite(redirects={"https://a.example/1": "HTTPS://a.example/2", "https://a.example/2": "HTTP://a.example/3"})
