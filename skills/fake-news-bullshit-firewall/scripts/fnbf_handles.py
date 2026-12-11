@@ -250,8 +250,10 @@ def _check_signal(sig, label, problems, *, absence: bool):
     elif t == "json_field":
         if not isinstance(sig.get("path"), str):
             problems.append(f"{label}: 'path' must be a string")
-        if not any(k in sig for k in ("equals", "equals_name", "non_empty", "exists")):
-            problems.append(f"{label}: needs one of equals, equals_name, non_empty, exists")
+        if not any(k in sig for k in ("equals", "equals_name", "non_empty", "exists", "contains")):
+            problems.append(f"{label}: needs one of equals, equals_name, non_empty, exists, contains")
+        if any(k in sig and not isinstance(sig[k], str) for k in ("equals", "contains")):
+            problems.append(f"{label}: 'equals' and 'contains' must be strings")
     elif t == "redirect":
         try:
             re.compile(sig.get("final_url_regex", ""))
@@ -266,12 +268,12 @@ def _check_signal(sig, label, problems, *, absence: bool):
 
 
 def _names_the_account(m) -> bool:
-    """True when a leaf marker compares the queried name: a JSON field that equals the name (or text built from it), or text of
-    the page that holds the name in every pattern it looks for."""
+    """True when a leaf marker compares the queried name: a JSON field that equals the name (``equals_name``, or ``equals`` /
+    ``contains`` holding the ``{name}`` slot), or text of the page that holds the name in every pattern it looks for."""
     if not isinstance(m, dict):
         return False
     if m.get("type") == "json_field":
-        return bool(m.get("equals_name")) or "{name}" in str(m.get("equals", ""))
+        return bool(m.get("equals_name")) or any(isinstance(m.get(k), str) and "{name}" in m[k] for k in ("equals", "contains"))
     if m.get("type") == "text":
         c = m.get("contains")
         c = [c] if isinstance(c, str) else c
@@ -509,21 +511,47 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
         return False
     if t == "json_empty":
         return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
-    v = _jget(j, sig["path"])
-    if sig.get("equals_name") or "equals" in sig:       # the name (or the text built from it) is compared first: no other test of this marker returns before it
-        if not isinstance(v, str):
+    return _field_hit(sig, ctx, _jget(j, sig["path"]))
+
+
+def _field_hit(sig: dict, ctx: _Ctx, v) -> bool:
+    """A json_field signal holds when every test it names holds. The comparison with the queried name (``equals_name``, then
+    ``equals`` or ``contains`` holding the ``{name}`` slot) runs first, and its failure ends the signal: no other test can
+    answer for it. A signal that names no test never holds."""
+    text = v if isinstance(v, str) else None
+    cs = sig.get("case_sensitive")
+
+    def holds(key: str) -> bool:
+        if text is None:
             return False
-        if sig.get("equals_name"):
-            return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
-        want = _fill(sig["equals"], ctx.name)
-        return v == want if sig.get("case_sensitive") else _norm(v) == _norm(want)
+        want = _fill(sig[key], ctx.name)
+        if key == "contains":
+            return want.casefold() in text.casefold()
+        return text == want if cs else _norm(text) == _norm(want)
+    named = [k for k in ("equals", "contains") if isinstance(sig.get(k), str) and "{name}" in sig[k]]
+    tested = False
+    if sig.get("equals_name"):
+        tested = True
+        if text is None or not (text == ctx.name if cs else _norm(text) == _norm(ctx.name)):
+            return False
+    for k in named:
+        tested = True
+        if not holds(k):
+            return False
     if sig.get("exists"):
-        return v is not _MISSING
-    if v is _MISSING or v is None:
-        return False
+        tested = True
+        if v is _MISSING:
+            return False
     if sig.get("non_empty"):
-        return v not in ("", [], {}) and v is not False
-    return False
+        tested = True
+        if v is _MISSING or v is None or v is False or v in ("", [], {}):
+            return False
+    for k in ("contains", "equals"):
+        if k in sig and k not in named:
+            tested = True
+            if not holds(k):
+                return False
+    return tested
 
 
 def _marker_hit(marker: dict, ctx: _Ctx) -> bool:
@@ -553,12 +581,14 @@ def describe_signal(sig: dict) -> str:
     if t == "redirect":
         return f"redirect to {sig['final_url_regex']}"
     if t == "json_field":
+        if sig.get("equals_name"):
+            return f"JSON field '{sig['path']}' equal to the name"
         if sig.get("exists"):
             return f"JSON field '{sig['path']}' present"
         if sig.get("non_empty"):
             return f"JSON field '{sig['path']}' non-empty"
-        if sig.get("equals_name"):
-            return f"JSON field '{sig['path']}' equal to the name"
+        if "contains" in sig:
+            return f"JSON field '{sig['path']}' containing {sig['contains']!r}"
         return f"JSON field '{sig['path']}' equal to {sig.get('equals')!r}"
     return "signal"
 
@@ -589,25 +619,38 @@ def _same_query(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-def _json_text(obj, limit: int = 200_000) -> str:
-    """The text of a parsed JSON answer in lower case: every key and every string value, nested objects and lists included
-    (bounded in depth and size), so a sign-in message the raw text hides behind an escape is still read."""
-    parts: list[str] = []
-    size = 0
+JSON_MAX_NODES = 200_000      # a parsed answer is walked to its end up to this many values and this depth;
+JSON_MAX_DEPTH = 100          # beyond either, the walk stops and the answer is not read (no answer, never a record)
+
+
+def _json_sign_in(obj) -> tuple[bool, bool]:
+    """(found, complete). Looks for a sign-in phrase in every key and every string value of a PARSED JSON answer, nested
+    objects and lists included (the parser has already decoded every escape sequence, so the phrase is read as written). No recursion.
+    ``complete`` is False when the node or depth limit stopped the walk before every value was seen: the answer is then not
+    read to its end and the caller must not answer from it."""
     stack = [(obj, 0)]
-    while stack and size < limit:
+    nodes, complete = 0, True
+    while stack:
         o, depth = stack.pop()
+        nodes += 1
+        if nodes > JSON_MAX_NODES:
+            return False, False
         if isinstance(o, str):
-            parts.append(o)
-            size += len(o)
-        elif depth < 40 and isinstance(o, dict):
-            for k, v in o.items():
-                parts.append(str(k))
-                size += len(str(k))
-                stack.append((v, depth + 1))
-        elif depth < 40 and isinstance(o, list):
-            stack.extend((x, depth + 1) for x in o)
-    return "\n".join(parts).lower()[:limit]
+            if any(m in " ".join(o.lower().split()) for m in LOGIN_TEXT):
+                return True, True
+        elif isinstance(o, (dict, list)):
+            if not o:
+                continue
+            if depth >= JSON_MAX_DEPTH:
+                complete = False
+                continue
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    stack.append((k, depth + 1))
+                    stack.append((v, depth + 1))
+            else:
+                stack.extend((x, depth + 1) for x in o)
+    return False, complete
 
 
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
@@ -661,10 +704,14 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
 
     # A sign-in message anywhere in the answer (any key or value of a JSON body, nested lists included) is no answer about the
     # account, whatever a marker says.
-    login_text = any(m in ctx.lower[:200_000] for m in LOGIN_TEXT) or (
-        ctx.json is not _MISSING and any(m in _json_text(ctx.json) for m in LOGIN_TEXT))
+    login_text, json_complete = any(m in ctx.lower[:200_000] for m in LOGIN_TEXT), True
+    if not login_text and ctx.json is not _MISSING:
+        login_text, json_complete = _json_sign_in(ctx.json)
     if login_text:
         return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
+    if not json_complete:
+        return out(UNKNOWN, "JSON_NOT_READ_TO_THE_END", "the JSON answer is too large or too deeply nested to be read to its end; "
+                                                        "a sign-in message could be hiding in the part that was not read, so it says nothing about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
     absent_sig = next((s for s in rule["absence"] if _signal_hit(s, ctx)), None)

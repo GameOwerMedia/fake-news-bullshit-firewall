@@ -1114,3 +1114,89 @@ def test_a_marker_that_compares_the_name_compares_it_before_any_other_test_retur
     marker = {"type": "json_field", "path": "login", "equals_name": True, "non_empty": True}
     rule = _with_marker(marker)
     assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"someoneelse"}'))["state"] != h.EXISTS
+
+
+# ------------------------------------------------------------------------------------------------ a sign-in message the walk could miss, and markers with several tests
+
+BS = chr(92)
+SP = BS + "u0020"                                                            # the text of a JSON escape, six characters: only the parser turns it into a space
+NBSP = BS + "u00a0"
+
+
+def _escaped_notice(depth=0):
+    inner = '{"deep":"please' + SP + "log" + SP + 'in"}'
+    for _ in range(depth):
+        inner = '{"a":' + inner + "}"
+    return '{"login":"fixtureowl","notice":' + inner + "}"
+
+
+def test_a_sign_in_message_behind_an_escape_is_found_whatever_comes_after_it_in_the_answer():
+    rule = _gh()
+    big_pad = '"' + "A" * 250_000 + '"'                                     # the old walk read the last value first and stopped after 200 000 characters
+    bodies = ('{"notice":"please' + SP + "log" + SP + 'in","login":"fixtureowl","pad":' + big_pad + "}",
+              _escaped_notice(depth=45),                                      # deeper than the old walk went
+              _escaped_notice(depth=90),
+              '{"login":"fixtureowl","notice":"Please' + NBSP + "sign" + NBSP + 'in"}',      # a no-break space between the words
+              '{"login":"fixtureowl","list":[' + ",".join(['"x"'] * 5000) + ',"please' + SP + "sign" + SP + 'in"]}')
+    for body in bodies:
+        assert "please log in" not in body.lower() and "please sign in" not in body.lower()      # the raw text does not show it
+        r = site(rule, "fixtureowl", net_with(rule, 200, body))
+        assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", body[:80]
+
+
+def test_an_answer_the_walk_could_not_read_to_its_end_is_no_answer_never_a_record_or_an_absence():
+    rule = _gh()
+    deep = '{"login":"fixtureowl","a":' + '{"a":' * 150 + '"x"' + "}" * 150 + "}"
+    wide = '{"login":"fixtureowl","pad":[' + ",".join(["0"] * 210_000) + "]}"
+    for body in (deep, wide):
+        r = site(rule, "fixtureowl", net_with(rule, 200, body))
+        assert r["state"] == h.UNKNOWN and r["error_code"] == "JSON_NOT_READ_TO_THE_END", (r["state"], r["error_code"])
+    absent = {**rule, "absence": [{"type": "status", "values": [404]}]}
+    r = site(absent, "fixtureowl", net_with(absent, 404, deep))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "JSON_NOT_READ_TO_THE_END"
+    ok = '{"login":"fixtureowl","a":' + '{"a":' * 60 + '"x"' + "}" * 60 + "}"        # nested, but read to its end
+    assert site(rule, "fixtureowl", net_with(rule, 200, ok))["state"] == h.EXISTS
+
+
+def test_a_body_that_cannot_be_parsed_keeps_the_text_rules():
+    rule = _gh()
+    r = site(rule, "fixtureowl", net_with(rule, 200, '{"login":"fixtureowl", please log in to continue'))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"fixtureowl", {{{'))["state"] != h.EXISTS
+
+
+def test_the_json_walk_is_bounded_and_does_not_recurse():
+    deep = None
+    for _ in range(5000):
+        deep = [deep]
+    assert h._json_sign_in(deep) == (False, False)
+    assert h._json_sign_in({"k": ["x", {"please sign in": 1}]}) == (True, True)
+    assert h._json_sign_in({"k": [1, 2, None, True, 1.5, "fine"]}) == (False, True)
+    assert h._json_sign_in([]) == (False, True) and h._json_sign_in("please log in") == (True, True)
+
+
+def test_a_marker_that_combines_the_name_with_other_tests_holds_only_when_all_of_them_hold():
+    name = {"type": "json_field", "path": "login", "equals_name": True}
+    for extra, body, state in (({"contains": "owl"}, '{"login":"fixtureowl"}', h.EXISTS),
+                               ({"contains": "zzz"}, '{"login":"fixtureowl"}', h.UNKNOWN),          # the other test fails: no presence
+                               ({"contains": "owl"}, '{"login":"someoneelse"}', h.UNKNOWN),         # the name fails first
+                               ({"non_empty": True}, '{"login":"fixtureowl"}', h.EXISTS),
+                               ({"exists": True}, '{"login":"fixtureowl"}', h.EXISTS)):
+        rule = _with_marker({**name, **extra})
+        assert site(rule, "fixtureowl", net_with(rule, 200, body))["state"] == state, (extra, body)
+    rule = _with_marker({"type": "json_field", "path": "login", "equals": "{name}", "contains": "zzz"})
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"fixtureowl"}'))["state"] == h.UNKNOWN
+    rule = _with_marker({"type": "json_field", "path": "bio", "contains": "@{name}", "non_empty": True})
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"x","bio":"find me at @FixtureOwl"}'))["state"] == h.EXISTS
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"x","bio":"find me at @someoneelse"}'))["state"] == h.UNKNOWN
+
+
+def test_a_json_marker_that_holds_the_name_slot_in_contains_is_a_name_comparison_for_the_validator():
+    named = {"type": "json_field", "path": "bio", "contains": "@{name}"}
+    assert not [p for p in h.validate_rule(_with_marker(named)) if "marker" in p]
+    for bad in ({"type": "json_field", "path": "bio", "contains": "ok"},
+                {"type": "json_field", "path": "bio", "exists": True, "contains": "ok"},
+                {"all_of": [{"type": "json_field", "path": "bio", "contains": "ok"}, {"type": "json_field", "path": "id", "exists": True}]}):
+        assert any("compare the queried name" in p for p in h.validate_rule(_with_marker(bad))), bad
+    assert any("must be strings" in p for p in h.validate_rule(_with_marker({"type": "json_field", "path": "bio", "contains": ["@{name}"]})))
+    assert any("must be strings" in p for p in h.validate_rule(_with_marker({"type": "json_field", "path": "bio", "equals": 3})))
