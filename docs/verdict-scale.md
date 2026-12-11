@@ -55,7 +55,7 @@ copies, near-duplicates and re-reports as one origin.
 
 ## BULLSHIT LEVEL
 
-A meme summary in the spirit of the sibling AI Influencer Bullshit Firewall (whose scale is 0 to 9999), but on a scale of 0 to 999, built from named parts, never
+A meme summary in the spirit of the sibling AI Influencer Bullshit Firewall (the whole Bullshit Firewall family uses one scale, 0 to 999), built from named parts, never
 the verdict itself. Per FACT claim:
 
 QUOTE claims (attributed quotations) use the same verdicts, applied to the attribution and the context: TRUE means

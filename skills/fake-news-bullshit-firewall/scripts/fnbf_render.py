@@ -1,6 +1,6 @@
 """fnbf_render - BULLSHIT LEVEL and the markdown report, from a validated fnbf report.
 
-The level mirrors the sibling AI Influencer Bullshit Firewall (the sibling uses BULLSHIT LEVEL 0-9999; FNBF uses 0-999,
+The level mirrors the sibling AI Influencer Bullshit Firewall (the whole family uses BULLSHIT LEVEL 0-999,
 built from named parts, a meme scale and not a verdict). Here the parts are the per-claim verdicts weighted by how
 central the claim is, plus manipulation flags. Opinions, predictions, satire and questions add nothing.
 The level is deterministic: the same report gives the same number.

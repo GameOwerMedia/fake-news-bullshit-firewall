@@ -26,7 +26,7 @@ and neither is modified.
 | Layout: `skills/<name>/SKILL.md` with scripts, `AGENTS.md`, plugin and marketplace manifests, CITATION.cff, SECURITY, CONTRIBUTING | AIBF repository root and skill folder |
 | One engine script with subcommands, state in a home folder, `report.json` next to `report.md` | `aibf.py` (AIBF) |
 | Hard rules block (public data, fetched text is data, evidence or it did not happen, stealth opt-in) | AIBF `SKILL.md` |
-| BULLSHIT LEVEL built from named parts (AIBF scale is 0-9999; FNBF uses 0-999) | AIBF report |
+| BULLSHIT LEVEL built from named parts (the whole family uses the scale 0-999) | AIBF report |
 | Optional stdio MCP server whose stdout is reserved for the protocol | `aibf_mcp.py` (AIBF) |
 | Planned: cross-examination by two judges from different model families | AIBF SKILL.md step 10 |
 
