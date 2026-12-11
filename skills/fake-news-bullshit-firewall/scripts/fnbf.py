@@ -16,6 +16,7 @@ AI Influencer Bullshit Firewall; no code is imported from it.
   fnbf.py level report.json              BULLSHIT LEVEL and its parts
   fnbf.py render report.json [--lang en|pl] [--out report.md]
   fnbf.py quote find "<words>" --speaker S [--claimed-source U] [--claimed-date D]   research plan for a QUOTE claim (docs/quotes.md)
+  fnbf.py screenshot IMAGE [--claimed-url U] [--claimed-date D] [--claimed-handle H] [--ocr-text T]   offline hints for a screenshot (docs/media.md)
   fnbf.py family report.json [--write]   the bf.verdict/1 block for the other tools of the family (docs/shared-rules.md)
   fnbf.py check <url> | --text/--file    fetch a public page (or take pasted text), extract claims, write report.json + report.md
   fnbf.py check <video-url> | --file V  Phase 3: public video or media file -> frames, OCR, transcript, claims, media hints
@@ -242,6 +243,32 @@ def cmd_quote(a) -> int:
     return 0
 
 
+def cmd_screenshot(a) -> int:
+    import fnbf_screenshot
+    if a.ocr_text is not None and a.ocr_json:
+        raise CliError("give --ocr-text or --ocr-json, not both")
+    if a.report and not a.claim:
+        raise CliError("--report needs --claim: the id of the claim that the screenshot belongs to")
+    try:
+        res = fnbf_screenshot.analyze(a.image, claimed_url=a.claimed_url or "", claimed_date=a.claimed_date or "", claimed_handle=a.claimed_handle or "",
+                                      ocr_text=a.ocr_text, ocr_json=_load(a.ocr_json) if a.ocr_json else None, use_ocr=not a.no_ocr)
+    except fnbf_screenshot.ScreenshotError as exc:
+        raise CliError(str(exc)) from None
+    if a.report:
+        rep = _load(a.report)
+        target = next((c for c in rep.get("claims", []) if isinstance(c, dict) and c.get("id") == a.claim), None)
+        if target is None:
+            raise CliError(f"{a.report} has no claim {a.claim!r}")
+        target.setdefault("checks", {})["screenshot"] = res["check"]
+        errs = fnbf_schema.validate(rep)
+        if errs:
+            raise CliError(f"{a.report} would not be valid with the screenshot check ({len(errs)} problems): {errs[0]}")
+        _save(a.report, rep)
+        print(f"checks.screenshot of claim {a.claim} written to {a.report}: {res['check']['status']}", file=sys.stderr)
+    print(json.dumps(res, ensure_ascii=False, indent=1) if a.json else fnbf_screenshot.render_text(res))
+    return 0
+
+
 def cmd_check(a) -> int:
     text, media_file = None, None
     if a.file and fnbf_media.is_media_target(file=a.file):
@@ -449,6 +476,18 @@ def main(argv=None) -> int:
     p = sub.add_parser("family", help="the bf.verdict/1 block of a report (--write stores it in the report under \"family\")")
     p.add_argument("report"); p.add_argument("--write", action="store_true", help="store the block in the report (a final report only)")
     p.set_defaults(fn=cmd_family)
+    p = sub.add_parser("screenshot", help="offline hints for a screenshot of a post, message or page: name, date, counters, metadata; text from --ocr-text or optional OCR")
+    p.add_argument("image", help="a PNG, JPEG, WEBP or GIF file (kept on this machine; nothing is uploaded)")
+    p.add_argument("--claimed-url", help="the address of the post the screenshot is said to show")
+    p.add_argument("--claimed-date", help="the date the post is said to have, YYYY-MM-DD")
+    p.add_argument("--claimed-handle", help="the account name the post is said to come from")
+    p.add_argument("--ocr-text", help="the text of the screenshot, typed or pasted (replaces OCR)")
+    p.add_argument("--ocr-json", help="a stored OCR result (JSON file with a lines list, or the output of the OCR worker)")
+    p.add_argument("--no-ocr", action="store_true", help="do not start the OCR child process")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--report", help="store the check in checks.screenshot of a claim of this report (needs --claim)")
+    p.add_argument("--claim", help="the claim id for --report")
+    p.set_defaults(fn=cmd_screenshot)
     p = sub.add_parser("quote", help="research plan for a QUOTE claim: where the first record of the words is (offline, nothing is searched)")
     qsub = p.add_subparsers(dest="quote_cmd", required=True)
     q = qsub.add_parser("find", help='quote find "<words>" --speaker "<public figure or organisation>" [--claimed-source U] [--claimed-date D]')

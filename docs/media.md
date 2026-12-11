@@ -94,3 +94,45 @@ The checks are heuristics. Scene scores miss soft cuts; the inset detector needs
 mistakes; a splice is only found when the longer original is in the same video. A borderless inset needs clear edges and
 textured content; a television screen or a window in the scene can look like one. Picture-in-picture is normal in news: the hint asks a
 human to check where the inset comes from, nothing more.
+
+## Screenshots (`fnbf.py screenshot`)
+
+A screenshot of a post, a message or a page is checked offline: the image stays on this machine and nothing is uploaded or queried.
+
+```
+python skills/fake-news-bullshit-firewall/scripts/fnbf.py screenshot IMAGE [--claimed-url U] [--claimed-date YYYY-MM-DD] [--claimed-handle H]     [--ocr-text T | --ocr-json F] [--no-ocr] [--json] [--report REPORT --claim ID]
+```
+
+MCP: `check_screenshot(image_base64, claimed_url?, claimed_date?, claimed_handle?, ocr_text?)`. The image goes in as base64 data, never as a path, and the
+OCR child process is not started by the server (give `ocr_text`).
+
+**What is read.** The file header and the metadata the format carries: size, PNG text chunks, EXIF tags (maker, model, software, dates), the XMP creator
+tool, an editing block. No pixel is decoded, so there is no error-level or compression analysis. The type is taken from the content, not from the name.
+**The text** comes from `--ocr-text` (typed or pasted), from `--ocr-json` (a stored OCR result: `{"lines": [...]}` or the worker's own output), or from the
+optional OCR child process (`fnbf_media_worker.py`, rapidocr) on a temporary copy that is deleted afterwards. Without any of them the text checks are not run and
+the result says so (`PARTIAL`, or `NOT_RUN` when the file carries nothing either).
+
+**Hints** (each has a `kind`, a `confidence` from 0 to 1 and a note; they are aids for a human, never findings):
+
+| Kind | What it points at | Confidence |
+|---|---|---|
+| `handle_mismatch`, `handle_lookalike_of_claimed` | the account name in the image is not the claimed one, or is spelled like it (look-alike letters, 0 for o, rn for m) | 0.6, 0.7 |
+| `handle_syntax`, `handle_mixed_script`, `invisible_in_name` | a name the platform does not allow, a name that mixes alphabets, an invisible or direction-changing character in a name | 0.5 |
+| `verification_mark_in_name` | a check mark or the word verified or official written into the line of the name (a badge written as a character is not a platform badge) | 0.4 |
+| `date_in_future`, `date_before_platform` | a date after today, or before the platform existed | 0.7 |
+| `date_mismatch` | the image shows another date than the claimed one | 0.6 |
+| `counter_impossible`, `counter_exceeds_views` | a counter above the number of people on earth, or more likes, reposts or replies than views | 0.7, 0.5 |
+| `ai_generation_tag`, `generator_tag`, `editor_tag` | metadata naming an AI image tool or generator settings, a mock-up generator, or an editing program | 0.5-0.6, 0.6, 0.4 |
+| `file_older_than_post`, `file_date_in_future` | the file's own creation date is before the claimed post date, or after today | 0.6, 0.5 |
+| `date_format`, `render_jpeg`, `render_size` | weak: a date form this tool does not know for the platform, a JPEG, a size that is not a common full-screen capture (a crop is normal) | 0.1-0.15 |
+
+`checks.screenshot.status`: **FAIL** when a hint is at 0.6 or above, **PARTIAL** from 0.2 or when the text could not be read, **PASS** when nothing of weight was
+raised (it says nothing about authenticity), **NOT_RUN** when nothing could be checked. The name rules, the date forms and the launch years are small built-in tables
+for an English interface; a planned `ui-eras` data file will carry the interface differences by year (docs/ROADMAP.md). With `--report` and `--claim` the check
+(hints, the image hash, the manual plan) is stored in `checks.screenshot` of that claim, and the report is saved again. It adds nothing to the BULLSHIT LEVEL.
+
+**The manual plan.** The image hash, the upload pages of four reverse-image engines, exact-phrase searches of the longest lines of text, the post at the claimed
+address and its archive captures, the profile of the named account (only for a name the platform allows), and the advice to ask the account or the outlet.
+
+**FAKE_SCREENSHOT** is the analyst's code, set after the original has been found or the account has said it never posted it; `validate` accepts it only with an
+evidence entry that REFUTES the screenshot or comes from a PRIMARY source (docs/manipulation-patterns.md).

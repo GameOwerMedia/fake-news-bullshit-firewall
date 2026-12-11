@@ -45,8 +45,8 @@ Plugin note: the plugin's MCP server starts with `python3`. On Windows, or where
 (for example `py` or the full path of python.exe) before starting Claude Code. The server needs no package: it uses the `mcp` SDK when that is
 installed and a built-in stdio server otherwise.
 
-What gets installed where, how to check it and how to remove it: docs/install.md. The MCP server offers 18 tools (the exact list is in docs/install.md):
-the offline ones (`extract_claims`, `validate_report`, `render_report`, `find_quote`), three cross-check tools, nine research steps, `gate_check` and `read_public`, so a
+What gets installed where, how to check it and how to remove it: docs/install.md. The MCP server offers 19 tools (the exact list is in docs/install.md):
+the offline ones (`extract_claims`, `validate_report`, `render_report`, `find_quote`, `check_screenshot`), three cross-check tools, nine research steps, `gate_check` and `read_public`, so a
 client without a shell can run the whole protocol. None of them is for the account check.
 
 ## Two-model cross-check in any agent

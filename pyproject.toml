@@ -36,7 +36,7 @@ py-modules = [
   "fnbf", "fnbf_check", "fnbf_claims", "fnbf_crossexam", "fnbf_evidence", "fnbf_extract", "fnbf_fetch", "fnbf_ifcn",
   "fnbf_install", "fnbf_integrations", "fnbf_mcp", "fnbf_media", "fnbf_media_worker", "fnbf_netguard", "fnbf_render", "fnbf_schema", "fnbf_verify",
   "fnbf_deep", "fnbf_gate", "fnbf_handles", "fnbf_netfetch", "fnbf_proc", "fnbf_reach", "fnbf_research", "fnbf_store",
-  "fnbf_quote",
+  "fnbf_quote", "fnbf_screenshot",
 ]
 
 [tool.setuptools.package-data]

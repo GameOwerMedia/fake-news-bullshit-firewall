@@ -13,6 +13,7 @@ Offline tools that give an agent the mechanical parts of a fact check.
   gate_check(run, report, strict?, strict_untagged?)   the answer gate on a note or answer written with [S#:e#] ids
   read_public(reader, args)          the public readers (web, feed, github, wikipedia, wikidata, ...)
   find_quote(words, speaker, claimed_source?, claimed_date?)   the research plan for a QUOTE claim (offline; nothing is searched)
+  check_screenshot(image_base64, claimed_url?, claimed_date?, claimed_handle?, ocr_text?)   hints for a screenshot (offline; the image is passed as data, never as a path)
 NOT exposed over MCP, on purpose: the account (username) check, the opt-in third-party reader flag and any tool or
 file path as an argument. Runs are named by an id the server hands out; the server never takes a folder from the caller.
 
@@ -40,6 +41,7 @@ import fnbf_deep  # noqa: E402
 import fnbf_quote  # noqa: E402
 import fnbf_render  # noqa: E402
 import fnbf_schema  # noqa: E402
+import fnbf_screenshot  # noqa: E402
 
 
 def extract_claims(text: str, url: str = "") -> dict:
@@ -102,6 +104,33 @@ def find_quote(words: str, speaker: str, claimed_source: str = "", claimed_date:
         return {"error": str(exc)}
 
 
+MAX_IMAGE_B64 = 14_000_000   # about 10 MB of image; larger images go through the command line
+
+
+def check_screenshot(image_base64: str, claimed_url: str = "", claimed_date: str = "", claimed_handle: str = "", ocr_text: str = "") -> dict:
+    """The image arrives as base64 data and is written to a private temporary file for the length of the call: no tool takes a path, and the OCR
+    child process is not started here (give ocr_text; the command line can run OCR)."""
+    import base64
+    import binascii
+    import tempfile
+    if not isinstance(image_base64, str) or not image_base64.strip():
+        return {"error": "give image_base64"}
+    if len(image_base64) > MAX_IMAGE_B64:
+        return {"error": "the image is larger than about 10 MB; use the command line (fnbf.py screenshot)"}
+    try:
+        raw = base64.b64decode(image_base64, validate=True)
+    except (binascii.Error, ValueError):
+        return {"error": "image_base64 is not valid base64"}
+    with tempfile.TemporaryDirectory(prefix="fnbf-mcp-shot-") as work:
+        path = Path(work) / "image.bin"
+        path.write_bytes(raw)
+        try:
+            return {"result": fnbf_screenshot.analyze(path, claimed_url=claimed_url, claimed_date=claimed_date, claimed_handle=claimed_handle,
+                                                      ocr_text=ocr_text if ocr_text else None, use_ocr=False)}
+        except fnbf_screenshot.ScreenshotError as exc:
+            return {"error": str(exc).replace("image.bin", "the image")}
+
+
 # The research, gate and reader tools live in fnbf_deep (one place for the CLI and MCP); named here so the table reads plainly.
 research_init, research_plan, research_results = fnbf_deep.mcp_research_init, fnbf_deep.mcp_research_plan, fnbf_deep.mcp_research_results
 research_fetch, research_read, research_evidence = fnbf_deep.mcp_research_fetch, fnbf_deep.mcp_research_read, fnbf_deep.mcp_research_evidence
@@ -155,6 +184,11 @@ TOOLS = (
      "Offline: nothing is searched. The speaker must be a public figure or an organisation.", find_quote,
      {"type": "object", "properties": {"words": {"type": "string"}, "speaker": {"type": "string"}, "claimed_source": {"type": "string"}, "claimed_date": {"type": "string"}},
       "required": ["words", "speaker"]}),
+    ("check_screenshot", "Offline hints for a screenshot of a post, message or page: the shape of the account name for the claimed platform, look-alike or invisible characters, "
+     "dates and counters that cannot be true, editor, generator or AI tags in the metadata, and a manual reverse-image plan. Hints are aids for a human, never findings. The image is passed as "
+     "base64 data (never a path); give ocr_text for the text checks.", check_screenshot,
+     {"type": "object", "properties": {"image_base64": {"type": "string"}, "claimed_url": {"type": "string"}, "claimed_date": {"type": "string"},
+                                       "claimed_handle": {"type": "string"}, "ocr_text": {"type": "string"}}, "required": ["image_base64"]}),
     ("read_public", "Read one public source through the guarded fetcher (reader: " + ", ".join(sorted(fnbf_deep.READERS)) + ").",
      read_public, {"type": "object", "properties": {"reader": {"type": "string", "enum": sorted(fnbf_deep.READERS)}, "args": {"type": "array", "items": {"type": "string"}}}, "required": ["reader", "args"]}),
 )

@@ -36,6 +36,7 @@ LABELS = {
         "none": "none", "level_na_none": "n/a (no FACT or QUOTE claims)", "level_na_unchecked": "n/a ({n} FACT/QUOTE claims still unchecked)",
         "level_partial": "{n} of {m} FACT/QUOTE claims still unchecked", "leads": "Leads (search hits, not evidence yet)", "attribution": "Attribution", "crossexam": "Cross-examination", "context": "context only: a private person's words", "media": "Media", "hint": "hint", "hints": "Media hints (aids for a human, not findings)", "before": "before", "after": "after", "cuts": "picture cuts", "audio": "audio events", "rimg": "Reverse image search (manual, not queried)", "earliest": "Earliest appearance (manual)", "provenance": "Provenance", "draft": "Draft: claims were extracted mechanically and are not researched yet; verdicts are pending.", "points": "points", "weight": "weight", "origins": "independent origins",
         "counts": "FACT/QUOTE claims checked", "not_judged": "labelled, not judged",
+        "shot_hints": "Screenshot hints (aids for a human, not findings)", "spread": "Spread (context only, 0 points)",
         "gate": "Answer gate", "gate_line": "{sentences} sentences checked, {factual} factual. Supported by span: {span}. Single source: {single}. Unsupported: {unsup} ({how}). Contested: {cont}. Non-factual: {non}.",
         "gate_unchecked": "Not checked (no citation or tag): {n}.",
         "gate_unchecked_hint": "Run the gate with --strict-untagged to require a citation or a tag on every sentence.",
@@ -54,6 +55,7 @@ LABELS = {
         "none": "brak", "level_na_none": "n/d (brak twierdzeń FACT ani QUOTE)", "level_na_unchecked": "n/d ({n} twierdzeń FACT/QUOTE jeszcze niesprawdzonych)",
         "level_partial": "{n} z {m} twierdzeń FACT/QUOTE jeszcze niesprawdzonych", "leads": "Tropy (wyniki wyszukiwania, jeszcze nie dowody)", "attribution": "Atrybucja", "crossexam": "Krzyżowe przesłuchanie", "context": "tylko kontekst: słowa osoby prywatnej", "media": "Media", "hint": "wskazówka", "hints": "Wskazówki z mediów (pomoc dla człowieka, nie ustalenia)", "before": "przed", "after": "po", "cuts": "cięcia obrazu", "audio": "zdarzenia w dźwięku", "rimg": "Odwrotne wyszukiwanie obrazem (ręczne, bez zapytań)", "earliest": "Najwcześniejsze wystąpienie (ręcznie)", "provenance": "Pochodzenie", "draft": "Szkic: twierdzenia wyciągnięto automatycznie i nie zostały jeszcze zbadane; werdykty czekają.", "points": "pkt", "weight": "waga", "origins": "niezależne źródła pochodzenia",
         "counts": "sprawdzone twierdzenia FACT/QUOTE", "not_judged": "oznaczone, nie oceniane",
+        "shot_hints": "Wskazówki ze zrzutu ekranu (pomoc dla człowieka, nie ustalenia)", "spread": "Rozprzestrzenianie (tylko kontekst, 0 pkt)",
         "gate": "Bramka odpowiedzi", "gate_line": "Sprawdzono {sentences} zdań, w tym {factual} faktograficznych. Poparte fragmentem: {span}. Jedno źródło: {single}. Niepoparte: {unsup} ({how}). Sporne: {cont}. Niefaktograficzne: {non}.",
         "gate_unchecked": "Niesprawdzone (bez cytatu ani znacznika): {n}.",
         "gate_unchecked_hint": "Uruchom bramkę z --strict-untagged, żeby wymagać cytatu albo znacznika przy każdym zdaniu.",
@@ -369,6 +371,13 @@ def render_markdown(report: dict, lang: str = "en") -> str:
         if checks:
             out.append(f"- {L['checks']}: " + "; ".join(
                 f"{_md(k)} {_md(v.get('status'))}" + (f" ({_md(v['note'])})" if v.get("note") else "") for k, v in checks.items()))
+        shot = (c.get("checks") or {}).get("screenshot")
+        if isinstance(shot, dict) and isinstance(shot.get("hints"), list) and shot["hints"]:
+            out.append(f"- {L['shot_hints']}:")
+            out += [f"  - {_md(h.get('kind'))} ({_md(h.get('confidence'))}): {_md(h.get('note', ''))}" for h in shot["hints"][:12] if isinstance(h, dict)]
+        spread = (c.get("checks") or {}).get("spread")
+        if isinstance(spread, dict) and spread.get("band"):
+            out.append(f"- {L['spread']}: {_md(spread['band'])}" + (f" ({_md(spread['note'])})" if spread.get("note") else ""))
         man = c.get("manipulation") or []
         if man:
             out.append(f"- {L['manipulation']}: " + "; ".join(f"{_md(m)} ({_md(MANIPULATION.get(m, ''))})" for m in man))
