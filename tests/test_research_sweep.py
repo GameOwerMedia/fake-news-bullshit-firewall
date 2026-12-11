@@ -139,6 +139,222 @@ class RobotsTests(Base):
         self.assertIn("source", eng.fetch("https://news.example/article"))
 
 
+# ---- redirects are walked one hop at a time: robots.txt of the target first, the target never requested when it is refused
+
+class HopSite:
+    """Like Site, but the callable takes follow_redirects and deadline, as the default fetcher does: a redirect is answered as a
+    3xx with a Location header and the engine has to ask for the next hop itself. Every request is recorded."""
+
+    def __init__(self, robots=None, pages=None, redirects=None, robots_error=None, robots_redirect=None, status=None):
+        self.robots, self.pages, self.redirects = robots or {}, pages or {}, redirects or {}
+        self.robots_error, self.robots_redirect, self.status = robots_error or {}, robots_redirect or {}, status or {}
+        self.calls, self.deadlines, self.follow = [], [], []
+
+    def __call__(self, url, follow_redirects=True, deadline=None):
+        self.calls.append(url)
+        self.deadlines.append(deadline)
+        self.follow.append(follow_redirects)
+        host = url.split("/")[2]
+        if url.endswith("/robots.txt"):
+            if host in self.robots_error:
+                raise self.robots_error[host]
+            if url in self.robots_redirect:
+                return {"status": 200, "headers": {"content-type": "text/plain"}, "url": self.robots_redirect[url],
+                        "body": b"User-agent: *\nAllow: /\n"}
+            if host in self.robots:
+                body = self.robots[host]
+                return {"status": 200, "headers": {"content-type": "text/plain"}, "url": url, "body": body if isinstance(body, bytes) else body.encode()}
+            return {"status": self.status.get(url, 404), "headers": {}, "url": url, "body": b""}
+        if url in self.redirects:
+            return {"status": 302, "headers": {"location": self.redirects[url]}, "url": url, "body": b""}
+        return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": self.pages.get(url, page(url))}
+
+
+class HopWalkTests(Base):
+    def test_a_redirect_through_a_disallowed_hop_is_never_requested(self):
+        net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"},
+                      redirects={"https://a.example/ok": "https://a.example/private", "https://a.example/private": "https://a.example/public"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/ok")
+        self.assertIn("DISALLOWED_BY_ROBOTS", out["refused"])
+        self.assertEqual(out["final_url"], "https://a.example/private")
+        self.assertIn("was not requested", out["refused"])
+        self.assertNotIn("https://a.example/private", net.calls)
+        self.assertNotIn("https://a.example/public", net.calls)
+        self.assertEqual(st.source_ids(), [])
+        self.assertIn("redirect to https://a.example/private", st.read_json("fetchlog.json")[-1]["reason"])
+
+    def test_a_disallowed_final_hop_is_not_downloaded_once_and_thrown_away(self):
+        net = HopSite(robots={"b.example": "User-agent: *\nDisallow: /\n"}, redirects={"https://a.example/go": "https://b.example/secret"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/go")
+        self.assertIn("DISALLOWED_BY_ROBOTS", out["refused"])
+        self.assertEqual(net.calls, ["https://a.example/robots.txt", "https://a.example/go", "https://b.example/robots.txt"])
+        self.assertEqual(st.source_ids(), [])
+
+    def test_a_target_whose_robots_cannot_be_read_is_not_requested(self):
+        net = HopSite(robots_error={"b.example": cr.FetchError("timeout")}, redirects={"https://a.example/go": "https://b.example/page"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/go")
+        self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+        self.assertNotIn("https://b.example/page", net.calls)
+
+    def test_an_allowed_chain_is_walked_hop_by_hop_and_stored_under_its_final_address(self):
+        net = HopSite(redirects={"https://a.example/1": "https://a.example/2", "https://a.example/2": "https://c.example/3"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/1")
+        self.assertIn("source", out)
+        meta = st.source_meta(out["source"])
+        self.assertEqual(meta["url"], "https://a.example/1")
+        self.assertEqual(meta["final_url"], "https://c.example/3")
+        self.assertEqual(meta["publisher"], "c.example")
+        self.assertEqual(net.calls, ["https://a.example/robots.txt", "https://a.example/1", "https://a.example/2",
+                                     "https://c.example/robots.txt", "https://c.example/3"])
+        self.assertEqual([f for u, f in zip(net.calls, net.follow) if not u.endswith("robots.txt")], [False, False, False])
+
+    def test_every_hop_is_one_fetch_of_the_budget(self):
+        net = HopSite(redirects={"https://a.example/1": "https://a.example/2", "https://a.example/2": "https://a.example/3"})
+        eng, st = self.engine(net, budgets={"fetches": 2})
+        with self.assertRaises(cr.BudgetExceeded):
+            eng.fetch("https://a.example/1")
+        self.assertEqual(st.meta()["counters"]["fetches"], 2)
+        self.assertNotIn("https://a.example/3", net.calls)
+
+    def test_a_redirect_from_https_to_http_is_refused_and_not_requested(self):
+        net = HopSite(redirects={"https://a.example/go": "http://a.example/plain"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/go")
+        self.assertIn("refused", out)
+        self.assertIn("downgrade", out["refused"])
+        self.assertNotIn("http://a.example/plain", net.calls)
+        self.assertNotIn("http://a.example/robots.txt", net.calls)
+
+    def test_a_redirect_to_an_address_the_guard_refuses_is_not_requested(self):
+        net = HopSite(redirects={"https://a.example/go": "https://127.0.0.1/admin"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://a.example/go")
+        self.assertIn("refused", out)
+        self.assertFalse([c for c in net.calls if "127.0.0.1" in c])
+
+    def test_a_chain_that_never_ends_is_a_failure(self):
+        net = HopSite(redirects={f"https://a.example/{n}": f"https://a.example/{n + 1}" for n in range(20)})
+        eng, st = self.engine(net, budgets={"fetches": 30})
+        out = eng.fetch("https://a.example/0")
+        self.assertIn("too many redirects", out["failed"])
+        self.assertEqual(len([c for c in net.calls if not c.endswith("robots.txt")]), cr.MAX_REDIRECTS + 1)
+
+    def test_ignore_robots_still_walks_the_chain_but_asks_no_robots(self):
+        net = HopSite(robots={"b.example": "User-agent: *\nDisallow: /\n"}, redirects={"https://a.example/go": "https://b.example/secret"})
+        eng, st = self.engine(net)
+        eng.ignore_robots = True
+        self.assertIn("source", eng.fetch("https://a.example/go"))
+        self.assertFalse([c for c in net.calls if c.endswith("robots.txt")])
+
+    def test_the_robots_request_and_every_hop_share_the_deadline_of_the_page(self):
+        net = HopSite(redirects={"https://a.example/1": "https://c.example/2"})
+        eng, st = self.engine(net)
+        eng.fetch("https://a.example/1")
+        self.assertEqual(len(net.deadlines), 4)
+        self.assertTrue(all(d is not None and 0 < d <= cr.PAGE_DEADLINE for d in net.deadlines))
+        self.assertEqual(net.deadlines, sorted(net.deadlines, reverse=True))      # one running deadline, never a fresh one
+        self.assertIsNone(eng._deadline_at)
+
+    def test_a_page_whose_deadline_has_passed_asks_for_nothing_more(self):
+        net = HopSite(redirects={"https://a.example/1": "https://a.example/2"})
+        eng, st = self.engine(net)
+        now = [1000.0]
+        real = cr.time.monotonic
+
+        def jump():
+            now[0] += 40.0                                           # every look at the clock is 40 s later
+            return now[0]
+        with mock.patch.object(cr.time, "monotonic", jump):
+            out = eng.fetch("https://a.example/1")
+        self.assertTrue("ROBOTS_UNCHECKED" in out.get("refused", "") or "failed" in out)
+        self.assertLessEqual(len(net.calls), 2)
+        self.assertEqual(cr.time.monotonic, real)
+
+    def test_a_robots_txt_that_is_redirected_to_another_host_is_no_answer(self):
+        net = HopSite(robots_redirect={"https://paper.example/robots.txt": "https://other.example/robots.txt"})
+        eng, st = self.engine(net)
+        out = eng.fetch("https://paper.example/private/plan")
+        self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+        self.assertIn("another host", out["refused"])
+        self.assertNotIn("https://paper.example/private/plan", net.calls)
+        # and a 404 from the other host does not mean "no rules" either
+        net = HopSite(robots_redirect={"https://paper.example/robots.txt": "https://other.example/robots.txt"}, status={})
+        eng, st = self.engine(net, sub="two")
+        self.assertIn("ROBOTS_UNCHECKED", eng.fetch("https://paper.example/x")["refused"])
+
+    def test_a_robots_txt_redirected_inside_its_own_host_is_still_read(self):
+        net = HopSite(robots_redirect={"https://paper.example/robots.txt": "https://paper.example/other/robots.txt"})
+        eng, st = self.engine(net)
+        self.assertIn("source", eng.fetch("https://paper.example/page"))
+
+    def test_http_and_https_are_two_origins_for_robots_txt(self):
+        net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"})
+        eng, st = self.engine(net)
+        eng.fetch("https://a.example/one")
+        eng.fetch("http://a.example/two")
+        self.assertEqual([c for c in net.calls if c.endswith("robots.txt")], ["https://a.example/robots.txt", "http://a.example/robots.txt"])
+
+    def test_a_robots_txt_longer_than_the_read_limit_loses_its_last_line_and_its_cut_rule(self):
+        head = b"User-agent: *\n"
+        body = head + b"#" * (cr.ROBOTS_MAX - len(head) - 12) + b"\n" + b"Disallow: /private\n"
+        self.assertGreater(len(body), cr.ROBOTS_MAX)
+        self.assertTrue(body[:cr.ROBOTS_MAX].endswith(b"Disallow: /"))        # the limit falls in the middle of a rule that would close the whole site
+        net = HopSite(robots={"big.example": body})
+        eng, st = self.engine(net)
+        self.assertIn("source", eng.fetch("https://big.example/news"))
+
+
+class SharedFetcherTests(Base):
+    """The fetcher that the command line and the MCP server hand to the engine (fnbf_netfetch.make_fetcher) takes the same two
+    options, so the engine walks its redirects too."""
+
+    def fetcher(self, table, log):
+        import fnbf_netfetch as nf
+
+        class Resp:
+            def __init__(self, status, headers, body):
+                self.status, self._h, self._b, self.pos = status, headers, body, 0
+
+            def getheaders(self):
+                return list(self._h)
+
+            def read(self, n=-1):
+                chunk, self.pos = self._b[self.pos:self.pos + n], self.pos + n
+                return chunk
+
+        class Conn:
+            def __init__(self, host):
+                self.host = host
+
+            def request(self, method, path, headers=None):
+                self.key = f"{self.host}{path}"
+                log.append(self.key)
+
+            def getresponse(self):
+                status, headers, body = table.get(self.key, (404, [], b""))
+                return Resp(status, headers, body)
+
+            def close(self):
+                pass
+        return nf.make_fetcher(resolver=lambda h, p: ["93.184.216.34"], opener=lambda scheme, host, ip, port, timeout: Conn(host))
+
+    def test_a_redirect_is_walked_and_a_disallowed_target_is_never_requested(self):
+        log = []
+        table = {"a.example/robots.txt": (404, [], b""),
+                 "a.example/go": (302, [("Location", "https://b.example/secret")], b""),
+                 "b.example/robots.txt": (200, [("Content-Type", "text/plain")], b"User-agent: *\nDisallow: /secret\n"),
+                 "b.example/secret": (200, [("Content-Type", "text/html")], page("private"))}
+        eng, st = self.engine(self.fetcher(table, log))
+        out = eng.fetch("https://a.example/go")
+        self.assertIn("DISALLOWED_BY_ROBOTS", out["refused"])
+        self.assertEqual(log, ["a.example/robots.txt", "a.example/go", "b.example/robots.txt"])
+        self.assertEqual(st.source_ids(), [])
+
+
 # ---- the publisher is where the text really came from
 
 class PublisherTests(Base):
@@ -312,7 +528,88 @@ class QueryTests(Base):
         self.assertTrue(st.get_results(first["query"]))
         self.assertEqual(len(st.queries()), 1)
         self.assertTrue(eng.run_query("harbour ferry")["duplicate"])
-        self.assertEqual(st.meta()["counters"]["queries"], 2)             # the lost run was counted when it was written again
+        self.assertEqual(st.meta()["counters"]["queries"], 1)             # writing the file again is no new query: it was counted when it was first recorded
+
+    def test_a_stored_query_can_be_read_again_when_the_query_budget_is_spent_or_the_run_has_stopped(self):
+        eng, st = self.engine(Site(), budgets={"queries": 1})
+        first = eng.run_query("harbour ferry", results=self.RESULTS)
+        (st.root / "results" / f"{first['query']}.json").unlink()
+        eng._record_stop("budget-queries")
+        again = eng.run_query("harbour ferry", results=self.RESULTS)       # no budget check, no new count
+        self.assertEqual(again["query"], first["query"])
+        self.assertTrue(st.get_results(first["query"]))
+        self.assertEqual(st.meta()["counters"]["queries"], 1)
+        with self.assertRaises(cr.BudgetExceeded):                         # a different query is still refused
+            eng.run_query("another question about the ferry", results=self.RESULTS)
+
+    def test_the_query_slot_is_taken_before_the_search_runs_and_counted_once(self):
+        eng, st = self.engine(Site(), budgets={"queries": 2})
+        seen = []
+
+        def search(text):
+            seen.append(st.meta()["counters"]["queries"])           # the slot is already counted while the search runs
+            return self.RESULTS
+        eng.search = search
+        eng.run_query("harbour ferry")
+        self.assertEqual(seen, [1])
+        self.assertEqual(st.meta()["counters"]["queries"], 1)
+        eng.run_query("pier safety")
+        self.assertEqual(st.meta()["counters"]["queries"], 2)
+        with self.assertRaises(cr.BudgetExceeded):
+            eng.run_query("a third query")
+        self.assertEqual(seen, [1, 2])                                     # the refused query never reached the search
+
+    def test_two_overlapping_queries_cannot_both_take_the_last_slot(self):
+        eng, st = self.engine(Site(), budgets={"queries": 1})
+        other = cr.Engine(cs.RunStore.open(st.root), clock=time.time)
+        ran = []
+
+        def search(text):
+            ran.append(text)
+            if len(ran) == 1:                                         # the second process asks while the first is searching
+                with self.assertRaises(cr.BudgetExceeded):
+                    other.run_query("pier safety rules", results=self.RESULTS)
+            return self.RESULTS
+        eng.search = search
+        eng.run_query("harbour ferry")
+        self.assertEqual(ran, ["harbour ferry"])
+        self.assertEqual(st.meta()["counters"]["queries"], 1)
+
+    def test_the_same_text_asked_twice_at_once_is_recorded_once_and_counted_once(self):
+        eng, st = self.engine(Site(), budgets={"queries": 5})
+        other = cr.Engine(cs.RunStore.open(st.root), clock=time.time)
+        inner = []
+
+        def search(text):
+            if not inner:
+                inner.append(other.run_query("harbour ferry", results=self.RESULTS))   # the other process records it meanwhile
+            return self.RESULTS
+        eng.search = search
+        out = eng.run_query("harbour ferry")
+        self.assertFalse(inner[0]["duplicate"])
+        self.assertTrue(out["duplicate"])
+        self.assertEqual([q["id"] for q in st.queries()], ["q1"])
+        self.assertEqual(st.meta()["counters"]["queries"], 1)
+
+    def test_two_next_round_calls_cannot_both_take_the_last_round(self):
+        eng, st = self.engine(Site(), budgets={"rounds": 2})
+        st.set_plan({"subquestions": [{"question": "q one", "needs_primary": False}]})
+
+        class Racy(cr.Engine):
+            raced = False
+
+            def gap_report(self):
+                out = super().gap_report()
+                if not Racy.raced:                                     # the other caller finishes between the stop check and the increment
+                    Racy.raced = True
+                    cr.Engine(cs.RunStore.open(self.store.root)).next_round()
+                return out
+        racy = Racy(st)
+        out = racy.next_round()
+        self.assertTrue(out["stop"] and out["reason"] == "budget-rounds")
+        m = st.meta()
+        self.assertEqual(m["counters"]["rounds"], 2)
+        self.assertEqual(m["stop_reason"], "budget-rounds")
 
 
 # ---- the injection scan reads the text the way the quote check does
@@ -546,6 +843,82 @@ class CommandLineFileTests(Base):
         code, out, err = self.run_main(["add-text", "--run", run, "--url", "https://a.example/two", "--text-file", str(self.tmp)])
         self.assertEqual(code, 2)
         self.assertIn("not a regular file", err)
+
+
+    def test_add_text_reads_a_file_whole_when_its_characters_fit_the_cap_though_its_bytes_do_not(self):
+        run = str(self.tmp / "run")
+        self.assertEqual(self.run_main(["init", "--run", run, "--question", "q?"])[0], 0)
+        f = self.tmp / "cjk.txt"
+        # 1.9M three-byte characters, then 1.9M ideographic spaces (they are cleaned away), then a last line: 3.8M characters,
+        # about 11 MB. More than 8 MB of bytes, fewer characters than the character cap allows.
+        f.write_text(chr(0x3042) * 1_900_000 + "\n" + chr(0x3000) * 1_900_000 + "\n" + "THE-LAST-LINE-OF-THE-FILE" + "\n", encoding="utf-8")
+        self.assertGreater(f.stat().st_size, cs.MAX_TEXT_CHARS * 4)
+        code, out, err = self.run_main(["add-text", "--run", run, "--url", "https://a.example/cjk", "--text-file", str(f)])
+        self.assertEqual(code, 0, err)
+        sid = json.loads(out)["source"]
+        stored = cs.RunStore.open(run).source_text(sid)
+        self.assertTrue(stored.endswith("THE-LAST-LINE-OF-THE-FILE"))
+        self.assertNotIn(chr(0xFFFD), stored)
+
+
+# ---- the cluster list is written in the same hold of the run lock as the source it contains
+
+class ClusterLockTests(Base):
+    def test_a_second_writer_cannot_add_a_source_between_the_first_ones_source_and_its_cluster_list(self):
+        eng, st = self.engine(Site())
+        other = cr.Engine(cs.RunStore.open(st.root), clock=time.time)
+        real = cr._build_clusters
+        state = {"b_started": False, "seen_during": None}
+        text_b = "Fishermen of the bay talk about nets, tides and the price of diesel at the quay every morning. " * 4
+
+        def build(store):
+            if not state["b_started"]:
+                state["b_started"] = True
+                import threading
+                t = threading.Thread(target=lambda: other.add_text("https://b.example/story", text_b))
+                state["thread"] = t
+                t.start()
+                time.sleep(0.5)                              # the second writer would be done by now if nothing held it back
+                state["seen_during"] = list(store.source_ids())
+            return real(store)
+        with mock.patch.object(cr, "_build_clusters", build):
+            first = eng.add_text("https://a.example/story", LOREM)
+        state["thread"].join(30)
+        self.assertEqual(state["seen_during"], [first["source"]])
+        self.assertEqual(sorted(st.source_ids()), ["S1", "S2"])
+        members = sorted(m for c in st.clusters() for m in c["members"])
+        self.assertEqual(members, ["S1", "S2"])                  # the list that stands is the fuller one
+
+    def test_building_clusters_reads_the_sources_and_writes_the_list_under_the_lock(self):
+        eng, st = self.engine(Site())
+        eng.add_text("https://a.example/story", LOREM)
+        depth = []
+        real_ids, real_set = st.source_ids, st.set_clusters
+
+        def ids():
+            depth.append(("read", cs._ROOT_LOCKS[st._root_resolved][1]))
+            return real_ids()
+
+        def put(clusters):
+            depth.append(("write", cs._ROOT_LOCKS[st._root_resolved][1]))
+            return real_set(clusters)
+        with mock.patch.object(st, "source_ids", ids), mock.patch.object(st, "set_clusters", put):
+            cr.build_clusters(st)
+        self.assertEqual([k for k, _ in depth], ["read", "write"])
+        self.assertTrue(all(n > 0 for _, n in depth))
+
+
+class GuardedGetOptionsTests(unittest.TestCase):
+    def test_the_default_fetcher_gets_the_deadline_and_the_redirect_switch(self):
+        seen = {}
+
+        def fake_make(**kw):
+            seen.update(kw)
+            return lambda url, method, headers: mock.Mock(status=200, headers={}, body=b"x", url=url, truncated=False)
+        with mock.patch.object(cr.fnbf_netfetch, "make_fetcher", fake_make):
+            cr.guarded_get("https://a.example/x", deadline=12, follow_redirects=False)
+        self.assertEqual(seen["deadline"], 12)
+        self.assertIs(seen["follow_redirects"], False)
 
 
 if __name__ == "__main__":

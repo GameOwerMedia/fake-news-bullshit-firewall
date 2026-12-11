@@ -268,11 +268,17 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                  deadline: float = DEFAULT_DEADLINE, clock=time.monotonic, resolver=None, opener=None):
     """Build an ``http_get`` function. ``deadline`` is the limit for the whole call, redirects included. With
     ``follow_redirects=False`` a 3xx answer is returned as it is (the caller walks the chain and checks every hop itself).
+    A call may ask for the same two things for itself (``http_get(url, follow_redirects=False, deadline=12.5)``): a caller that
+    shares one deadline between several requests passes what is left of it, and can only make the deadline shorter.
     ``clock``, ``resolver`` and ``opener`` exist for tests."""
     resolve = resolver or _resolve
     open_conn = opener or _open
+    follow_redirects_default, global_deadline = follow_redirects, deadline
 
-    def http_get(url: str, method: str = "GET", headers: dict | None = None) -> Response:
+    def http_get(url: str, method: str = "GET", headers: dict | None = None, follow_redirects: bool | None = None,
+                 deadline: float | None = None) -> Response:
+        follow = follow_redirects_default if follow_redirects is None else bool(follow_redirects)
+        limit = global_deadline if deadline is None else min(global_deadline, float(deadline))
         method = (method or "GET").upper()
         if method not in ALLOWED_METHODS:
             raise Refused(f"method {method} is not allowed (GET and HEAD only)")
@@ -280,7 +286,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         hdrs.setdefault("User-Agent", USER_AGENT)         # the research engine calls http_get(url) with no headers
         hdrs.setdefault("Accept-Encoding", "gzip")
         hdrs.setdefault("Connection", "close")
-        deadline_at = clock() + deadline
+        deadline_at = clock() + limit
         current, chain = url, []
         for _hop in range(max_redirects + 1):
             if clock() > deadline_at:
@@ -353,7 +359,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     for k, v in resp.getheaders():
                         k = k.lower()
                         rh[k] = f"{rh[k]}, {v}" if k in rh else v
-                    if follow_redirects and status in (301, 302, 303, 307, 308) and rh.get("location"):
+                    if follow and status in (301, 302, 303, 307, 308) and rh.get("location"):
                         nxt = urllib.parse.urljoin(current, rh["location"])
                         if p.scheme == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
                             raise Refused("redirect downgrade from https to http is refused")

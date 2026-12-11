@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import html
 import http.client
+import inspect
 import ipaddress
 import json
 import random
@@ -67,6 +68,8 @@ UA = "Mozilla/5.0 (compatible; FNBF/0.4; read-only fact check; +https://github.c
 ROBOTS_AGENT = "FNBF"                       # the same token and policy as fnbf_fetch (the `check` command)
 UNCHECKED_MARK = "could not be checked"
 ROBOTS_MAX = 512_000                        # RFC 9309 §2.5: at least 500 KiB are parsed
+MAX_REDIRECTS = 5
+PAGE_DEADLINE = 60                          # seconds for one page: its robots.txt, every redirect hop and every read
 MIN_TEXT_CHARS = 120
 MIN_SPAN_CHARS = 15
 MINHASH_K = 64
@@ -176,14 +179,16 @@ class HttpResponse:
 
 
 def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = 5,
-                deadline: float = 60) -> HttpResponse:
+                deadline: float = 60, follow_redirects: bool = True) -> HttpResponse:
     """Public http(s) only through the one FNBF guard (fnbf_netfetch on fnbf_netguard): every address checked,
     the connection pinned to the checked address, every redirect re-checked, no cookies, no proxy, no credentials,
-    body and gzip expansion capped. `deadline` bounds the whole call."""
+    body and gzip expansion capped. `deadline` bounds the whole call. With follow_redirects=False a 3xx answer is
+    returned as it is: the research engine walks the chain itself and asks robots.txt before it requests each hop."""
     why = url_problem(url)
     if why:
         raise GuardRefused(why)
-    fetch = fnbf_netfetch.make_fetcher(timeout=min(timeout, deadline), max_bytes=max_bytes, max_redirects=max_redirects)
+    fetch = fnbf_netfetch.make_fetcher(timeout=min(timeout, deadline), max_bytes=max_bytes, max_redirects=max_redirects,
+                                       deadline=deadline, follow_redirects=follow_redirects)
     try:
         r = fetch(url.strip(), "GET", {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.2",
                                        "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4"})
@@ -839,7 +844,13 @@ def wire_markers(text: str) -> set[str]:
 def build_clusters(store: RunStore) -> list[dict]:
     """Group sources that are one origin: exact same text, shared canonical URL, same publisher, near-duplicate
     text (MinHash), a copy of a wire or "originally published" article, or an excerpt reused whole. One cluster is
-    one independent source. Stored in clusters.json with the reasons."""
+    one independent source. Stored in clusters.json with the reasons. The sources are read and the file is written in one
+    hold of the run lock, so a list built from fewer sources never replaces one built from more."""
+    with store.locked():
+        return _build_clusters(store)
+
+
+def _build_clusters(store: RunStore) -> list[dict]:
     ids = store.source_ids()
     metas = {sid: store.source_meta(sid) for sid in ids}
     parent = {sid: sid for sid in ids}
@@ -964,11 +975,12 @@ class Engine:
         self.clock = clock
         self.ignore_robots = bool(ignore_robots)      # an opt-in per run, never a default; the MCP server does not offer it
         self._robots: dict[str, tuple] = {}           # origin -> (RobotFileParser or None, note, usable)
+        self._deadline_at: float | None = None        # monotonic end of the page being fetched: robots.txt and every hop share it
 
     # ---- budgets and stop
     def _budget_check(self, kind: str, spend: str | None = None) -> dict:
-        """Refuse when the run has stopped or a budget is spent. With ``spend`` ("fetches" or "robots") the request is counted in
-        the same locked step, so two processes cannot both take the last one. Requests for robots.txt are counted on a counter
+        """Refuse when the run has stopped or a budget is spent. With ``spend`` ("fetches", "queries" or "robots") the request is
+        counted in the same locked step, so two processes cannot both take the last one, and it is not counted again afterwards. Requests for robots.txt are counted on a counter
         of their own whose ceiling is the fetch budget, so a long list of addresses cannot make unlimited requests."""
         refused: list[str] = []
 
@@ -1040,12 +1052,22 @@ class Engine:
         if verdict["stop"]:
             return verdict
         clusters_now = len(self.store.clusters())
+        refused: list[dict] = []
 
         def apply(m: dict) -> None:
+            # The rounds budget is looked at again here, from a fresh read under the run lock: two callers that both saw a free
+            # round above cannot both take it.
+            if m.get("stop_reason") or m["counters"]["rounds"] >= m["budgets"]["rounds"]:
+                if not m.get("stop_reason"):
+                    m["stop_reason"], m["stopped_at"] = "budget-rounds", fnbf_store.now_iso()
+                refused.append({"stop": True, "reason": m["stop_reason"], "recorded": True})
+                return
             m["counters"]["rounds"] += 1
             m["round_log"].append({"round": m["counters"]["rounds"], "clusters_at_start": clusters_now,
                                    "started_epoch": self.clock()})
         m = self.store.update_meta(apply)
+        if refused:
+            return refused[0]
         return {"stop": False, "round": m["counters"]["rounds"], "gaps": self.gap_report()["gaps"]}
 
     # ---- search
@@ -1060,12 +1082,18 @@ class Engine:
         if not norm:
             raise ResearchError("the query has no searchable words")
         known = next((q for q in self.store.queries() if q["norm"] == norm), None)
+        repair = False
         if known:
             try:
                 return {"query": known["id"], "duplicate": True, "results": self.store.get_results(known["id"])}
             except StoreError:
-                pass                      # a record whose results file is not there (a crash between the two writes): it is written again below
-        m = self._budget_check("query")
+                repair = True                 # the record is there and its results file is not (a crash between the two writes)
+        if not repair:
+            # The slot is taken here, in the locked step that looks at the budget, before the search runs; it is not counted again
+            # when the query is recorded. A record whose file is only written again was counted when it was first recorded: it
+            # asks for no slot, so a spent budget cannot keep a stored query from being read again.
+            self._budget_check("query", spend="queries")
+        rounds = self.store.meta()["counters"]["rounds"]
         if results is not None:
             found = normalise_results(results)
         else:
@@ -1077,8 +1105,10 @@ class Engine:
                 raise ResearchError(f"search failed: {exc}") from None
         # One locked step from the duplicate check to the last write: the results file first, the record after it, and a
         # query another process recorded meanwhile is not recorded twice.
-        q, stored = self.store.record_query(text.strip(), norm, subq, m["counters"]["rounds"], found)
+        q, stored = self.store.record_query(text.strip(), norm, subq, rounds, found)
         if not stored:
+            if not repair:                    # the same text was recorded meanwhile: this call took a slot for nothing, one record, one count
+                self.store.update_meta(lambda m: m["counters"].__setitem__("queries", max(0, m["counters"]["queries"] - 1)))
             return {"query": q["id"], "duplicate": True, "results": self.store.get_results(q["id"])}
         return {"query": q["id"], "duplicate": False, "results": found}
 
@@ -1087,29 +1117,54 @@ class Engine:
             raise ResearchError(f"unknown sub-question {subq!r}: write the plan first")
 
     # ---- fetch
+    def _http(self, url: str, follow: bool | None = None):
+        """http_get with what the callable takes: ``follow_redirects`` when the caller asks for it, and the time that is left of
+        this page's deadline (robots.txt, every redirect hop and every read of one page share one deadline, none starts a new one)."""
+        try:
+            params = inspect.signature(self.http_get).parameters
+        except (TypeError, ValueError):
+            params = {}
+        kw: dict = {}
+        if follow is not None and "follow_redirects" in params:
+            kw["follow_redirects"] = follow
+        if self._deadline_at is not None and "deadline" in params:
+            left = self._deadline_at - time.monotonic()
+            if left <= 0:
+                raise FetchError("the overall deadline of this page has passed")
+            kw["deadline"] = left
+        return self.http_get(url, **kw)
+
     def _robots_allows(self, url: str) -> tuple[bool, str]:
         """(allowed, note) with the policy of `check` (fnbf_fetch.robots_check, RFC 9309): a 2xx answer applies the rules for
         the token FNBF (else *); a 4xx answer means no rules; a 5xx answer, another status or a network error means the
         page is NOT fetched and the note says "could not be checked" (never "the site disallows"); a refusal by the address
         guard propagates as GuardRefused. A fetcher that refuses robots.txt without an answer (a plain FetchRefused) gave no
-        answer either: the page is not fetched (an offline set of pages should answer HTTP 404, which means no rules). One
-        robots.txt request per origin and run; it is counted against the fetch budget (and the wall clock) before it is made,
-        and the rules are applied to each URL by its own path."""
+        answer either: the page is not fetched (an offline set of pages should answer HTTP 404, which means no rules). An
+        answer that came from another host (the robots.txt request was redirected away) is no answer either, whatever its
+        status. A long file is read up to ROBOTS_MAX bytes and a last line that may have been cut is dropped. One robots.txt
+        request per origin (scheme and host: http and https are two) and run; it is counted against the fetch budget (and the
+        wall clock) before it is made, and the rules are applied to each URL by its own path."""
         p = urllib.parse.urlsplit(url)
         origin = f"{p.scheme}://{p.netloc}".lower()
         if origin not in self._robots:
             robots_url = origin + "/robots.txt"
             self._budget_check("fetch", spend="robots")
             try:
-                resp = _coerce_response(self.http_get(robots_url), robots_url)
+                resp = _coerce_response(self._http(robots_url), robots_url)
             except (GuardRefused, ResearchError):
                 raise
             except Exception as exc:  # noqa: BLE001 - no answer (a network failure, a refusal without a reason): robots.txt could not be read
                 self._robots[origin] = (None, f"robots.txt not reachable ({type(exc).__name__}: {str(exc)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
             else:
-                if 200 <= resp.status < 300:
+                answered_by = urllib.parse.urlsplit(resp.url or robots_url).netloc.lower()
+                if answered_by != p.netloc.lower():
+                    self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered by another host ({answered_by[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
+                elif 200 <= resp.status < 300:
+                    lines = decode_body(resp.body[:ROBOTS_MAX], resp.headers.get("content-type", "")).splitlines()
+                    if lines and (len(resp.body) > ROBOTS_MAX or resp.truncated):
+                        lines = lines[:-1]            # the last line may be cut in the middle: never read half a rule
                     rp = urllib.robotparser.RobotFileParser()
-                    rp.parse(decode_body(resp.body[:ROBOTS_MAX], resp.headers.get("content-type", "")).splitlines())
+                    rp.parse(lines)
                     self._robots[origin] = (rp, "", True)
                 elif 400 <= resp.status < 500:
                     self._robots[origin] = (None, "", True)
@@ -1122,9 +1177,9 @@ class Engine:
             return False, "robots.txt disallows this path for FNBF"
         return True, note
 
-    def _robots_gate(self, url: str, redirected_from: str | None = None) -> tuple[dict | None, str]:
+    def _robots_gate(self, url: str, redirected_from: str | None = None, requested: bool = True) -> tuple[dict | None, str]:
         """(refusal or None, note). The refusal is the result of the fetch, and it is logged. With redirected_from, url is where
-        a redirect of that request ended: the page was fetched already, and it is discarded."""
+        a redirect of that request led: when it was requested already the page is discarded, otherwise it is not requested at all."""
         shown = redirected_from or url
         try:
             allowed, note = self._robots_allows(url)
@@ -1135,16 +1190,58 @@ class Engine:
             return None, note
         label = "ROBOTS_UNCHECKED" if UNCHECKED_MARK in note else "DISALLOWED_BY_ROBOTS"
         if redirected_from:
+            tail = "and the page was discarded" if requested else "and it was not requested"
             self.store.log_fetch({"url": shown[:300], "outcome": "refused", "reason": f"{label} (redirect to {url[:200]}): {note}"})
-            return {"refused": f"{label}: {note}; the request was redirected to {url[:300]} and the page was discarded", "url": shown,
+            return {"refused": f"{label}: {note}; the request was redirected to {url[:300]} {tail}", "url": shown,
                     "final_url": url}, note
         self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": label + ": " + note})
         return {"refused": label + ": " + note + "; nothing was fetched (give the text with add-text, "
                            "or rerun with --ignore-robots only if the publisher has allowed it)", "url": url}, note
 
+    def _get_page(self, url: str) -> tuple:
+        """(response, refusal, hopwise). A fetcher that takes ``follow_redirects`` (the default one does) is called without it,
+        and the redirect chain is walked here: the target of every hop gets the address checks and the robots.txt gate of its own
+        scheme and host before it is requested, and a target that is refused is never requested. Any other callable is called
+        once and may have followed redirects itself (the caller then checks the page it ended on, after the fact). A hop after
+        the first is one more fetch of the budget; the hop limit is MAX_REDIRECTS and a hop from https to http is refused."""
+        try:
+            takes = "follow_redirects" in inspect.signature(self.http_get).parameters
+        except (TypeError, ValueError):
+            takes = False
+        if not takes:
+            return _coerce_response(self._http(url), url), None, False
+        current = url
+        for hop in range(MAX_REDIRECTS + 1):
+            if hop:
+                self._budget_check("fetch", spend="fetches")
+            resp = _coerce_response(self._http(current, follow=False), current)
+            where = resp.headers.get("location")
+            if not (resp.status in (301, 302, 303, 307, 308) and where):
+                return resp, None, True
+            target = urllib.parse.urljoin(current, where.strip())
+            if urllib.parse.urlsplit(current).scheme == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
+                raise GuardRefused("redirect downgrade from https to http is refused")
+            why = url_problem(target)
+            if why:
+                raise GuardRefused(f"redirect target: {why}")
+            if not self.ignore_robots:
+                blocked, _note = self._robots_gate(target, redirected_from=url, requested=False)
+                if blocked:
+                    return None, blocked, True
+            current = target
+        raise FetchError("too many redirects")
+
     def fetch(self, url: str, subq: str | None = None, kind: str = "") -> dict:
         """Fetch one URL through http_get, extract, scan, store. Returns {"source": "S3", ...} or
-        {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice."""
+        {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice. The page has
+        one deadline (PAGE_DEADLINE) that its robots.txt, every redirect hop and every read share."""
+        self._deadline_at = time.monotonic() + PAGE_DEADLINE
+        try:
+            return self._fetch(url, subq, kind)
+        finally:
+            self._deadline_at = None
+
+    def _fetch(self, url: str, subq: str | None, kind: str) -> dict:
         if self.http_get is None:
             raise ResearchError("no http_get callable")
         why = url_problem(url)
@@ -1163,7 +1260,7 @@ class Engine:
         self._budget_check("fetch", spend="fetches")
         t0 = time.monotonic()
         try:
-            resp = _coerce_response(self.http_get(url), url)
+            resp, moved, hopwise = self._get_page(url)
         except ResearchError:
             raise
         except Exception as exc:  # noqa: BLE001 - any refusal or failure of the injected fetcher is a log entry
@@ -1171,13 +1268,15 @@ class Engine:
             outcome = "refused" if isinstance(exc, FetchRefused) or "refus" in str(exc).lower() else "failed"
             self.store.log_fetch({"url": url[:300], "outcome": outcome, "reason": msg})
             return {outcome: msg, "url": url}
+        if moved:
+            return moved
         final_why = url_problem(resp.url) if resp.url else None
         if final_why:
             self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"final URL: {final_why}"})
             return {"refused": f"final URL: {final_why}", "url": url}
-        if not self.ignore_robots and resp.url and resp.url != url:
-            # A redirect led somewhere else: that URL has its own robots.txt rules (another path, or another host with its own
-            # file). The page that came back is discarded, not stored.
+        if not self.ignore_robots and not hopwise and resp.url and resp.url != url:
+            # A fetcher that followed a redirect itself: the page it ended on has its own robots.txt rules (another path, or
+            # another host with its own file). The page that came back is discarded, not stored.
             moved, _note = self._robots_gate(resp.url, redirected_from=url)
             if moved:
                 return moved
@@ -1255,8 +1354,9 @@ class Engine:
                 "nesting_overflow": ex["nesting_overflow"], "outbound_links": len(ex["links"]),
                 "fetch_seconds": round(seconds, 2)}
         meta.update(extract_dates(ex, resp.headers))
-        sid = self.store.add_source(meta, resp.body, text)
-        clusters = build_clusters(self.store)
+        with self.store.locked():             # the source and the cluster list that includes it are one step: no stale list overwrites a fuller one
+            sid = self.store.add_source(meta, resp.body, text)
+            clusters = build_clusters(self.store)
         cid = next(c["id"] for c in clusters if sid in c["members"])
         return {"source": sid, "cluster": cid, "chars": len(text), "published": meta["published"],
                 "modified": meta["modified"], "injection_passages": len(injections), "hidden_dropped": ex["hidden_dropped"],
@@ -1646,8 +1746,9 @@ def _dispatch(a, http_get, search, clock) -> int:
         _emit({"fetched": out})
         return 0 if any("source" in o for o in out) else 1
     elif a.cmd == "add-text":
-        cap = fnbf_store.MAX_TEXT_CHARS * 4                 # bytes: any 2 million characters of UTF-8 fit
-        text = _read_file(a.text_file, cap)[:cap].decode("utf-8", errors="replace")[:fnbf_store.MAX_TEXT_CHARS * 2]
+        keep = fnbf_store.MAX_TEXT_CHARS * 2                # characters kept
+        cap = keep * 4                                      # bytes: any text that fits the character cap is read whole (UTF-8 is at most 4 bytes a character)
+        text = _read_file(a.text_file, cap)[:cap].decode("utf-8", errors="replace")[:keep]
         _emit(eng.add_text(a.url, text, a.title, a.published, a.kind))
     elif a.cmd == "tag":
         meta = st.source_meta(a.source)

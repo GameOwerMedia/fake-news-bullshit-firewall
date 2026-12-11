@@ -362,6 +362,10 @@ class RunStore:
         finally:
             rlock.release()
 
+    def locked(self):
+        """The run lock, for a caller that has to keep several steps together (it is reentrant)."""
+        return self._lock()
+
     # ---- creation and opening
     @classmethod
     def create(cls, root, question: str, language: str = "en", window: dict | None = None,
@@ -557,20 +561,17 @@ class RunStore:
         """Record a query once, from the duplicate check to the last write under one hold of the run lock. Returns
         (record, stored): stored is False when a query of the same normalised text was recorded already (by this or another
         process) and its results file is there. A record whose results file is missing (a crash, a full disk) gets the file
-        written now. The query counter is raised in the same step whenever something was stored."""
+        written now. The query counter is not touched here: the slot was taken, and counted, by the budget check before the search."""
         with self._lock():
             known = next((q for q in self.queries() if q["norm"] == norm), None)
             if known is None:
-                rec = self.add_query(text, norm, subq, round_no, results=results)
-            else:
-                try:
-                    self.get_results(known["id"])
-                    return known, False
-                except StoreError:
-                    self.save_results(known["id"], results)
-                rec = known
-            self.update_meta(lambda m: m["counters"].__setitem__("queries", m["counters"]["queries"] + 1))
-            return rec, True
+                return self.add_query(text, norm, subq, round_no, results=results), True
+            try:
+                self.get_results(known["id"])
+                return known, False
+            except StoreError:
+                self.save_results(known["id"], results)
+            return known, True
 
     def save_results(self, qid: str, results: list[dict]) -> None:
         if not ID_QUERY.match(qid):

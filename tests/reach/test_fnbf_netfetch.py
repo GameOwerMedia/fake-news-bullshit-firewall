@@ -538,3 +538,19 @@ def test_with_follow_redirects_off_a_redirect_answer_is_returned_as_it_is():
     assert len(log) == 1 and r.redirects == []
     f, log = fetcher([FakeResponse(302, [("Location", "https://other.example/x")], b""), FakeResponse(200, [], b"end")])
     assert f("https://example.com/a", "GET", {}).url == "https://other.example/x" and len(log) == 2
+
+
+def test_one_call_can_ask_for_its_own_redirect_switch_and_a_shorter_deadline():
+    f, log = fetcher([FakeResponse(302, [("Location", "https://other.example/x")], b"")])
+    r = f("https://example.com/a", "GET", {}, follow_redirects=False)
+    assert r.status == 302 and len(log) == 1
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, [FakeResponse(200, [], b"late")], step=7, hosts=["93.184.216.34"], deadline=60)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/a", "GET", {}, deadline=5)
+    assert e.value.code == "TIMEOUT"
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, [FakeResponse(200, [], b"late")], step=70, hosts=["93.184.216.34"], deadline=60)
+    with pytest.raises(nf.FetchError) as e:                      # a call cannot make the deadline longer than the fetcher's own
+        f("https://example.com/a", "GET", {}, deadline=1000)
+    assert e.value.code == "TIMEOUT"
