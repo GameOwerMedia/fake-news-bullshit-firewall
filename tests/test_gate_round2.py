@@ -24,6 +24,12 @@ SUP8 = chr(0x2078)
 CIRCLED2 = chr(0x2461)
 
 
+SUP2, SUP3 = chr(0xB2), chr(0xB3)
+SUB2 = chr(0x2082)
+ROMAN4 = chr(0x2163)
+ARABIC3 = chr(0x663)
+
+
 def make_run(sources: dict[str, str]):
     tmp = tempfile.TemporaryDirectory(prefix="gate-r2-")
     st = cs.RunStore.create(Path(tmp.name) / "run", "Test question?", window={"from": "2024-01-01"})
@@ -34,21 +40,53 @@ def make_run(sources: dict[str, str]):
 
 
 class NumberCharacterTests(unittest.TestCase):
-    def test_a_number_written_as_one_character_is_spelled_as_digits_for_the_anchors(self):
-        f = fnbf_gate.number_chars
-        self.assertEqual(f("a " + HALF + " b"), "a 0.5 b")
-        self.assertEqual(f("a 1" + HALF + " b"), "a 1.5 b")
-        self.assertEqual(f("10" + SUP8), "108")
-        self.assertEqual(f(CIRCLED2), "2")
-        self.assertEqual(f(QUARTER), "0.25")
-        self.assertEqual(f("plain ascii 12"), "plain ascii 12")
-        self.assertEqual(f("naïve café 5"), "naïve café 5")
+    def test_a_number_written_with_a_number_character_is_a_token_as_written(self):
+        f = fnbf_gate.number_tokens
+        self.assertEqual(f("a " + HALF + " b"), [HALF])
+        self.assertEqual(f("a 1" + HALF + " b"), ["1" + HALF])
+        self.assertEqual(f("10" + SUP8), ["10" + SUP8])                       # never turned into 108
+        self.assertEqual(f("U" + SUP2 + SUP3 + SUP8 + " and CO" + SUB2), [SUP2 + SUP3 + SUP8, SUB2])
+        self.assertEqual(f("m" + SUP2), [SUP2])
+        self.assertEqual(f(CIRCLED2 + " " + ROMAN4 + " " + ARABIC3), [CIRCLED2, ROMAN4, ARABIC3])
+        self.assertEqual(f("plain ascii 12"), [])
+        self.assertEqual(f("naïve café 5"), [])
+        self.assertEqual(f(chr(0xFF11) + chr(0xFF12)), [])                    # a fullwidth digit is the same digit: the ASCII reading handles it
 
-    def test_a_fraction_is_a_quantity_like_any_number(self):
-        a = fnbf_gate.extract_anchors("The share was " + HALF + " of the fund.", "en")
-        self.assertEqual([q["cands"][0][0] for q in a["quantities"]], [0.5])
-        a = fnbf_gate.extract_anchors("It grew by 2" + HALF + " percent.", "en")
-        self.assertEqual([q["cands"][0][0] for q in a["quantities"]], [2.5])
+    def test_a_sentence_with_a_number_character_is_not_matched_by_a_span_that_writes_other_digits(self):
+        fb = lambda s, sp: fnbf_gate.check_anchors(s, sp, "en")      # noqa: E731
+        self.assertTrue(fb("The count was 10" + SUP8 + ".", "The count was 108."))
+        self.assertEqual(fb("The count was 10" + SUP8 + ".", "The count was 10" + SUP8 + "."), [])
+        self.assertTrue(fb("The area was 5 m" + SUP2 + " in all.", "The area was 5 m2 in all."))
+        self.assertEqual(fb("The area was 5 m" + SUP2 + " in all.", "The area was 5 m" + SUP2 + " in all."), [])
+        self.assertTrue(fb("The isotope is U" + SUP2 + SUP3 + SUP8 + ".", "The isotope is U238."))
+        self.assertEqual(fb("The isotope is U" + SUP2 + SUP3 + SUP8 + ".", "The isotope is U" + SUP2 + SUP3 + SUP8 + "."), [])
+        self.assertTrue(fb("John" + SUP2 + " spoke.", "John2 spoke."))
+        self.assertTrue(fb("The gas is CO" + SUB2 + ".", "The gas is CO2."))
+        self.assertTrue(fb("There were " + ARABIC3 + " members.", "There were 3 members."))
+        self.assertEqual(fb("There were " + ARABIC3 + " members.", "There were " + ARABIC3 + " members."), [])
+
+    def test_a_token_matches_only_as_a_whole(self):
+        fb = lambda s, sp: fnbf_gate.check_anchors(s, sp, "en")      # noqa: E731
+        self.assertTrue(fb("The share was " + HALF + " of it.", "The share was 2" + HALF + " of it."))       # not inside 2½
+        self.assertTrue(fb("The share was " + HALF + " of it.", "The share was " + HALF + SUP2 + " of it."))
+        self.assertTrue(fb("The share was " + SUP2 + " of it.", "The share was 2024" + SUP2 + " of it."))
+        self.assertTrue(fb("The ratio was 1/2 of it.", "The ratio was 21/25 of it."))                         # ASCII numbers keep their own rule
+        self.assertEqual(fb("The share was " + HALF + " of it.", "The share was " + HALF + " of it."), [])
+
+    def test_a_quoted_number_character_is_compared_as_written(self):
+        sentence = 'The report said "1' + HALF + ' million" were gone.'
+        self.assertEqual(fnbf_gate.check_anchors(sentence, 'The report said "1' + HALF + ' million" were gone.', "en"), [])
+        self.assertTrue(fnbf_gate.check_anchors(sentence, 'The report said "1.5 million" were gone.', "en"))
+        self.assertEqual(fnbf_gate.extract_anchors(sentence, "en")["quotes"], ["1" + HALF + " million"])
+
+    def test_a_sentence_made_to_overflow_is_judged_and_never_crashes(self):
+        tmp, st, eng, sids = make_run({"https://a.example/x": PAD * 3})
+        with tmp:
+            for sentence in ("9" * 5000 + HALF + " dollars were lost.", SUP2 * 100000 + ".", "1" + "9" * 400 + HALF + " " + ROMAN4 * 3000 + ".",
+                             "The count was " + "9" * 5000 + "." + SUP8 * 5000):
+                with self.subTest(sentence=sentence[:20]):
+                    res = fnbf_gate.run_gate(st, sentence)["sentences"][0]
+                    self.assertIn(res["label"], ("UNSUPPORTED", "NON-FACTUAL"))
 
     def test_an_uncited_sentence_with_a_fraction_needs_a_citation(self):
         tmp, st, eng, sids = make_run({"https://a.example/x": PAD * 3})
@@ -116,6 +154,18 @@ class StrictUntaggedTests(unittest.TestCase):
                 self.assertEqual(res["label"], "NON-FACTUAL", res)
                 self.assertEqual(res["reason"], reason)
                 self.assertFalse(res["checked"])
+
+    def test_quotes_and_brackets_around_a_sentence_do_not_change_how_it_is_read_under_the_strict_switch(self):
+        for sentence in ('"Why?"', "(Is it?)", "[Why?]", "“Is it?”"):
+            with self.subTest(sentence=sentence):
+                res = self.run_one(sentence, strict_untagged=True)
+                self.assertEqual((res["label"], res["reason"], res["checked"]), ("NON-FACTUAL", "question", False))
+        for sentence in ('"Prices fell."', "(Prices fell.)", "[Prices fell.]", "“Prices fell.”"):
+            with self.subTest(sentence=sentence):
+                res = self.run_one(sentence, strict_untagged=True)
+                self.assertEqual((res["label"], res["gate"], res["checked"]), ("UNSUPPORTED", "G2", True))
+                res = self.run_one(sentence)
+                self.assertEqual((res["label"], res["reason"]), ("NON-FACTUAL", "too short to be a claim"))
 
     def test_a_cited_short_sentence_is_unchanged(self):
         sid = self.sids["https://a.example/x"]

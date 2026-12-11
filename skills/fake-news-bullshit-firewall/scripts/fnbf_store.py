@@ -87,10 +87,14 @@ _ZERO_WIDTH = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x200E, 0x200F}
 
 
 def _own_number(ch: str) -> bool:
-    """A number that is not a digit written in another width or script (category No: a superscript, a subscript, a circled
-    number, a fraction). NFKC would turn it into ASCII digits and make "1²" read as "12", so it is kept as it is. A
-    fullwidth digit is the same digit and still folds."""
-    return ord(ch) > 127 and unicodedata.category(ch) == "No"
+    """A number character that is kept as it is: a superscript, a subscript, a circled number, a fraction (category No), a
+    numeral such as a Roman one (Nl), a digit of another script (Nd that NFKC does not turn into an ASCII digit). NFKC would
+    turn some of them into ASCII digits and make "1²" read as "12", so they stay as written. A fullwidth digit is the same
+    digit and still folds."""
+    if ord(ch) <= 127:
+        return False
+    cat = unicodedata.category(ch)
+    return cat in ("No", "Nl") or (cat == "Nd" and not unicodedata.normalize("NFKC", ch).isascii())
 
 
 def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False) -> tuple[str, list[int], list[int]]:

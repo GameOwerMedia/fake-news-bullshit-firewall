@@ -238,6 +238,7 @@ _CITE_BAD = re.compile(r"\[\s*(?:S\d+|e\d+)\b[^\]\[]{0,25}\]")
 _TAG = re.compile(r"^\s*\[\s*(opinion|summary|non-?factual|nf|opinia|podsumowanie|komentarz)\s*\]\s*:?\s*", re.IGNORECASE)
 _TAG_LINE = re.compile(r"^\s*\[\s*(opinion|summary|non-?factual|nf|opinia|podsumowanie|komentarz)\s*\]\s*:?\s*$", re.IGNORECASE)
 _LIST_PREFIX = re.compile(r"^(\s*(?:[-*+\u2022]|\d{1,3}[.)])\s+)")
+_WRAPPERS = " \t\"'()[]{}«»“”‘’„"      # quotes and brackets around a whole sentence
 _ABSTAIN = re.compile(r"not found in the fetched sources|nie znaleziono w pobranych (?:\u017ar\u00f3d\u0142ach|zrodlach)", re.IGNORECASE)
 
 
@@ -408,31 +409,30 @@ def parse_citations(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
     return cites, bad
 
 
-def number_chars(text: str) -> str:
-    """Write numbers that are one character (category No: a fraction, a superscript or subscript digit, a circled number) as
-    plain digits, for anchor extraction only (the quote check keeps them apart: `1²` is not `12` there). A fraction after a
-    whole number is one mixed number (`1½` is 1.5). Without this a claim like "½ of the fund" has no number anchor at all."""
+_NUMBER_CATEGORIES = ("Nd", "Nl", "No")
+
+
+def number_tokens(text: str) -> list[str]:
+    """The number tokens written with a number character that is not an ASCII digit (a fraction, a superscript or subscript, a
+    circled number, a Roman numeral, a digit of another script: ½ ² ⁸ ② Ⅳ), exactly as written. A token is the whole run of
+    digits and number characters ("1½", "10⁸", "²³⁸"); a letter, a space or a sign ends it. Nothing is converted: "10⁸" is never
+    "108". The ASCII numbers keep their own handling (extract_quantities)."""
     if text.isascii():
-        return text
+        return []
     out: list[str] = []
-    for ch in text:
-        if ord(ch) <= 127 or unicodedata.category(ch) != "No":
-            out.append(ch)
+    i, n = 0, len(text)
+    while i < n:
+        if unicodedata.category(text[i]) not in _NUMBER_CATEGORIES:
+            i += 1
             continue
-        try:
-            v = unicodedata.numeric(ch)
-        except ValueError:
-            out.append(unicodedata.normalize("NFKC", ch))
-            continue
-        if v != int(v):
-            j = len(out)
-            while j and len(out[j - 1]) == 1 and out[j - 1] in "0123456789":
-                j -= 1
-            if j < len(out):
-                v += int("".join(out[j:]))
-                del out[j:]
-        out.append(str(int(v)) if v == int(v) else f"{v:.6f}".rstrip("0"))
-    return "".join(out)
+        j, own = i, False
+        while j < n and unicodedata.category(text[j]) in _NUMBER_CATEGORIES:
+            own = own or fnbf_store._own_number(text[j])
+            j += 1
+        if own:
+            out.append(text[i:j])
+        i = j
+    return out
 
 
 def analysis_text(raw: str) -> str:
@@ -857,7 +857,7 @@ def _scoped(text: str, lang: str) -> tuple[set[str], set[str]]:
 
 def extract_anchors(sentence_text: str, lang: str) -> dict:
     """Everything the gate holds the sentence to: numbers, dates, years, times, names, quotes, negations."""
-    text = number_chars(sentence_text)
+    text = sentence_text
     dates, mask = extract_dates(text, lang)
     times = []
     for m in _TIME.finditer(text):
@@ -873,8 +873,8 @@ def extract_anchors(sentence_text: str, lang: str) -> dict:
     quotes = [normalize(m.group(1)) for m in _QUOTED.finditer(text)]
     return {"dates": [d for d in dates if not d.get("year_only")],
             "years": [d for d in dates if d.get("year_only")], "times": times,
-            "quantities": quants, "names": extract_names(text), "negations": negation_tokens(text, lang),
-            "quotes": quotes}
+            "quantities": quants, "numtokens": number_tokens(text), "names": extract_names(text),
+            "negations": negation_tokens(text, lang), "quotes": quotes}
 
 
 def check_anchors(sent_text: str, span_text: str, lang: str, min_overlap: float = MIN_OVERLAP) -> list[str]:
@@ -909,6 +909,10 @@ def check_anchors(sent_text: str, span_text: str, lang: str, min_overlap: float 
                             hit = True
         if not hit:
             why.append(f"number {q['raw'].strip()!r} is not in the span")
+    span_tokens = set(pa["numtokens"])
+    for tok in sa["numtokens"]:               # a number written with a number character is compared as written, as a whole token
+        if tok not in span_tokens:
+            why.append(f"number {tok!r} is not in the span")
     for d in sa["dates"]:
         if not date_covered(d, pa["dates"], span_year_set):
             why.append(f"date {d['raw'].strip()!r} is not in the span")
@@ -950,7 +954,7 @@ def check_anchors(sent_text: str, span_text: str, lang: str, min_overlap: float 
             if missing:
                 why.append("negation scope does not match the span for: " + ", ".join(sorted(missing)[:4]))
     # on-topic check
-    has_digits = bool(sa["quantities"] or sa["dates"] or sa["years"] or sa["times"])
+    has_digits = bool(sa["quantities"] or sa["numtokens"] or sa["dates"] or sa["years"] or sa["times"])
     if min_overlap > 0 and not why and not has_digits:
         ss = _stems(sent_text)
         ps = _stems(span_text)
@@ -1092,10 +1096,11 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     clean = analysis_text(raw)
     res = {"id": f"s{idx}", "start": unit["start"], "end": unit["end"], "text": raw, "label": None, "gate": None,
            "failed_gates": [], "reason": "", "citations": [], "flags": [], "entailment": "not checked", "checked": True}
-    words = re.findall(r"\w+", clean, re.UNICODE)
+    core = clean.strip().strip(_WRAPPERS)         # a sentence in quotes or brackets is counted and read as the sentence inside
+    words = re.findall(r"\w+", core, re.UNICODE)
     lang_s = detect_lang(clean) if lang == "auto" else lang
     anchors = extract_anchors(clean, lang_s)
-    has_digit_anchor = bool(anchors["quantities"] or anchors["dates"] or anchors["years"] or anchors["times"])
+    has_digit_anchor = bool(anchors["quantities"] or anchors["numtokens"] or anchors["dates"] or anchors["years"] or anchors["times"])
     has_name = bool(anchors["names"])
     if _ABSTAIN.search(clean) and not cites and not bad and not has_digit_anchor and not has_name:
         return dict(res, label="NON-FACTUAL", reason="abstention line", checked=False)
@@ -1105,7 +1110,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)
     if tag and has_digit_anchor:
         res["flags"].append(f"tag {tag} ignored: the sentence contains a number or a date")
-    if clean.rstrip().endswith("?") and not has_digit_anchor and not cites:
+    if core.endswith("?") and not has_digit_anchor and not cites:
         return dict(res, label="NON-FACTUAL", reason="question", checked=False)
     factual = bool(cites or bad or has_digit_anchor or has_name or strict_untagged)
     if not factual:
@@ -1165,7 +1170,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     res["clusters"] = clusters
     res["primary"] = any(ctx.source_meta(c["source"]).get("kind") == "primary" for c in supporting)
     res["subqs"] = sorted({c["subq"] for c in good if c.get("subq")})
-    res["anchors"] = {"numbers": [q["raw"].strip() for q in anchors["quantities"]],
+    res["anchors"] = {"numbers": [q["raw"].strip() for q in anchors["quantities"]] + anchors["numtokens"],
                       "dates": [d["raw"].strip() for d in anchors["dates"]] + [str(d["cands"][0][0]) for d in anchors["years"]],
                       "names": anchors["names"], "negations": anchors["negations"], "quotes": len(anchors["quotes"])}
     res["citations"] = [{k: v for k, v in c.items() if k not in ("span_text", "flagged")} for c in resolved]
