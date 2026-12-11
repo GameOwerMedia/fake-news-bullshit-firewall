@@ -183,17 +183,25 @@ def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
 
 
-def _joins(nt: str, i: int) -> bool:
-    """True when nt[i] is an apostrophe or a hyphen between two word characters: it is part of the word ("don't", "well-known")."""
-    return 0 < i < len(nt) - 1 and nt[i] in "'-" and _is_word(nt[i - 1]) and _is_word(nt[i + 1])
+_DASHES_THAT_SEPARATE = {0x2013, 0x2014}      # en dash and em dash: "went—and left" is two words, whatever they normalise to
 
 
-def _edges_ok(nt: str, ns: str, k: int, end: int) -> tuple[bool, bool]:
+def _joins(nt: str, i: int, src: tuple | None = None) -> bool:
+    """True when nt[i] is an apostrophe or a hyphen between two word characters: it is part of the word ("don't", "well-known").
+    Every character that normalises to an apostrophe or a hyphen counts (a curly or a look-alike apostrophe, a non-breaking or a
+    minus-sign hyphen), except an en dash or an em dash, which separate words; ``src`` is (text, starts) of normalize_with_map,
+    which tells what the character was before it was normalised."""
+    if not (0 < i < len(nt) - 1 and nt[i] in "'-" and _is_word(nt[i - 1]) and _is_word(nt[i + 1])):
+        return False
+    return not (src is not None and ord(src[0][src[1][i]]) in _DASHES_THAT_SEPARATE)
+
+
+def _edges_ok(nt: str, ns: str, k: int, end: int, src: tuple | None = None) -> tuple[bool, bool]:
     """(left_ok, right_ok) for the match nt[k:end] == ns: it must begin and end on a word boundary. An apostrophe or a hyphen
     that joins two word characters is no boundary: a match must not begin right after one ("t panic" in "don't panic"), begin
     with one, or end with one ("the well-" in "the well-known")."""
-    left_ok = (not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])) and not _joins(nt, k - 1) and not _joins(nt, k)
-    right_ok = (not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])) and not _joins(nt, end - 1)
+    left_ok = (not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])) and not _joins(nt, k - 1, src) and not _joins(nt, k, src)
+    right_ok = (not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])) and not _joins(nt, end - 1, src)
     return left_ok, right_ok
 
 
@@ -212,7 +220,7 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
             if k < 0:
                 break
             end = k + len(ns)
-            left_ok, right_ok = _edges_ok(nt, ns, k, end)
+            left_ok, right_ok = _edges_ok(nt, ns, k, end, (text, starts))
             if left_ok and right_ok:
                 return starts[k], ends[end - 1]
             pos = k + 1
@@ -227,14 +235,14 @@ def span_cut_inside_word(text: str, span: str) -> str:
         ns = normalize(span, dehy)
         if not ns:
             return ""
-        nt, _starts, _ends = normalize_with_map(text, dehy)
+        nt, starts, _ends = normalize_with_map(text, dehy)
         pos = 0
         while True:
             k = nt.find(ns, pos)
             if k < 0:
                 break
             end = k + len(ns)
-            left_ok, right_ok = _edges_ok(nt, ns, k, end)
+            left_ok, right_ok = _edges_ok(nt, ns, k, end, (text, starts))
             if left_ok and right_ok:
                 return ""
             best = best or ("start and end" if not left_ok and not right_ok else "start" if not left_ok else "end")

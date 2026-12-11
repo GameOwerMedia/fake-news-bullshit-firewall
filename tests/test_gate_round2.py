@@ -158,5 +158,27 @@ class OriginCountTests(unittest.TestCase):
             self.assertEqual(res["label"], "SUPPORTED-BY-SPAN", res)
 
 
+class QuoteJoinerTests(unittest.TestCase):
+    EM, EN = chr(0x2014), chr(0x2013)
+
+    def test_a_quote_may_begin_or_end_beside_an_em_dash_or_an_en_dash(self):
+        text = f"He went{self.EM}and left the house quietly{self.EN}then came back."
+        self.assertIsNotNone(cs.find_verbatim(text, "and left the house quietly"))
+        self.assertIsNotNone(cs.find_verbatim(text, f"{self.EM}and left"))
+        self.assertIsNotNone(cs.find_verbatim(text, "then came back."))
+        self.assertIsNotNone(cs.find_verbatim(text, f"quietly{self.EN}"))
+        self.assertEqual(cs.span_cut_inside_word(text, "and left the house quietly"), "")
+
+    def test_every_look_alike_of_an_apostrophe_or_a_hyphen_still_joins_two_words(self):
+        for ch in ("'", chr(0x2019), chr(0x2018), chr(0x02BC), chr(0xFF07), chr(0xB4), "-", chr(0x2010), chr(0x2011), chr(0x2012), chr(0x2212), chr(0xFF0D)):
+            with self.subTest(char=hex(ord(ch))):
+                text = f"They did{ch}nt panic, the well{ch}known effect said so."
+                self.assertIsNone(cs.find_verbatim(text, "nt panic, the"))                    # begins inside the word
+                self.assertIsNone(cs.find_verbatim(text, f"They did{ch}"))                     # ends with the joiner
+                self.assertIsNone(cs.find_verbatim(text, f"{ch}nt panic"))                     # begins with the joiner
+                self.assertIsNotNone(cs.find_verbatim(text, f"They did{ch}nt panic"))          # the whole word is fine
+                self.assertEqual(cs.span_cut_inside_word(text, "nt panic, the"), "start")
+
+
 if __name__ == "__main__":
     unittest.main()
