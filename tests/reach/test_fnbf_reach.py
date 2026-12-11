@@ -1398,3 +1398,38 @@ def test_a_long_article_about_captchas_is_not_taken_for_a_bot_check():
     assert res["status"] == "OK" and res["content"]
     res = mk(web_net(page_body=long_page(extra_head="Access Denied")))[0].web(PAGE)
     assert res["status"] == "PLATFORM_BLOCKED"
+
+
+# =============================================================================================== a redirect alone is not a bot check
+
+def test_a_long_article_after_a_harmless_redirect_is_read_although_its_markup_names_a_captcha():
+    script = '<script src="https://www.google.com/recaptcha/api.js"></script><div class="px-captcha-slot" data-note="access denied handler"></div>'
+    for final in ("https://news.example.com/harbour/", "https://www.news.example.com/harbour"):
+        res = check_envelope(mk(redirect_net(final, body=long_page(top=script)))[0].web(PAGE))
+        assert res["status"] == "OK" and res["content"], final
+
+
+def test_a_short_page_is_a_bot_check_by_what_it_says_not_by_a_name_in_its_markup():
+    markup_only = '<html><head><title>Harbour notes</title><script src="/recaptcha/api.js"></script></head><body><p>' + "A short note about the ferry timetable. " * 8 + "</p></body></html>"
+    res = mk(web_net(page_body=markup_only))[0].web(PAGE)
+    assert res["status"] == "OK"
+    res = mk(redirect_net("https://news.example.com/harbour/", body=fx_bytes("web_captcha.html")))[0].web(PAGE)
+    assert res["status"] == "PLATFORM_BLOCKED"                    # the page says it: "Verify you are human"
+
+
+@pytest.mark.parametrize("title", ["Captcha", "Press & Hold", "Access Denied", "Access Denied | Example News", "Example News - Captcha"])
+def test_a_long_page_whose_title_is_a_bot_check_title_is_not_an_article(title):
+    res = mk(web_net(page_body=long_page(extra_head=title)))[0].web(PAGE)
+    assert res["status"] == "PLATFORM_BLOCKED" and res["content"] == []
+
+
+@pytest.mark.parametrize("title", ["Access Denied: how the courts decide press cases", "Why every captcha annoys us", "Press & Hold and other gestures explained"])
+def test_a_long_article_whose_title_only_contains_the_phrase_is_read(title):
+    res = check_envelope(mk(web_net(page_body=long_page(extra_head=title)))[0].web(PAGE))
+    assert res["status"] == "OK" and res["content"]
+
+
+def test_a_sign_in_sentence_in_a_script_does_not_make_a_short_page_a_login_wall():
+    page = ("<html><head><title>Harbour notes</title><script>var msg = 'please log in to comment';</script></head><body><p>"
+            + "A short note about the ferry timetable. " * 8 + "</p></body></html>")
+    assert mk(web_net(page_body=page))[0].web(PAGE)["status"] == "OK"

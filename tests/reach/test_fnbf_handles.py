@@ -1010,3 +1010,43 @@ def test_wikipedia_needs_the_returned_name_to_be_the_queried_name():
     assert site(rule, "fixtureowl", net_with(rule, 200, other, name="fixtureowl"))["state"] == h.UNKNOWN
     same = '{"batchcomplete":"","query":{"users":[{"userid":42,"name":"Fixtureowl"}]}}'
     assert site(rule, "fixtureowl", net_with(rule, 200, same, name="fixtureowl"))["state"] == h.EXISTS
+
+
+# ------------------------------------------------------------------------------------------------ a redirect that keeps the path, and a sign-in message in JSON
+
+def test_a_redirect_that_keeps_the_path_but_changes_the_query_is_not_an_answer_about_this_name():
+    rule = RULES["by_id"]["gitlab"]                              # the probe is /api/v4/users?username=<name>, an empty list means "no such user"
+    other = "https://gitlab.com/api/v4/users?username=someoneelse"
+    r = site(rule, "fixtureowl", net_with(rule, 200, "[]", final_url=other))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "REDIRECTED_PATH"
+    r = site(rule, "fixtureowl", net_with(rule, 200, '[{"id":1,"username":"someoneelse"}]', final_url=other))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "REDIRECTED_PATH"
+    same = "https://gitlab.com/api/v4/users?username=FixtureOwl"      # the same query: letter case does not matter
+    assert site(rule, "fixtureowl", net_with(rule, 200, "[]", final_url=same))["state"] == h.NOT_FOUND
+    dropped = "https://gitlab.com/api/v4/users"
+    assert site(rule, "fixtureowl", net_with(rule, 200, "[]", final_url=dropped))["state"] == h.UNKNOWN
+
+
+def test_a_query_with_the_same_parameters_in_another_order_is_the_same_query():
+    assert h._same_query("a=1&b=2", "b=2&a=1") and h._same_query("", None) and h._same_query("u=Al%20ice", "u=al ice")
+    assert not h._same_query("a=1", "a=2") and not h._same_query("a=1", "") and not h._same_query("a=1", "a=1&b=2")
+
+
+def test_a_json_answer_that_asks_for_a_sign_in_is_neither_absence_nor_presence():
+    rule = _gh()                                                 # absence: {"message": "Not Found"} with HTTP 404
+    r = site(rule, "fixtureowl", net_with(rule, 404, '{"message":"Not Found","error":"please sign in"}'))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+    rule = {**_gh(), "absence": [{"type": "status", "values": [404]}]}
+    r = site(rule, "fixtureowl", net_with(rule, 404, '{"error":"please sign in"}'))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+    r = site(rule, "fixtureowl", net_with(rule, 404, '{"error":"gone"}'))                  # without the sign-in words it is the absence
+    assert r["state"] == h.NOT_FOUND
+
+
+def test_a_positive_marker_that_compares_the_name_still_counts_when_a_json_profile_says_please_log_in():
+    rule = _gh()
+    body = '{"login":"fixtureowl","bio":"please log in to my site"}'
+    r = site(rule, "fixtureowl", net_with(rule, 200, body))
+    assert r["state"] == h.EXISTS
+    r = site(rule, "fixtureowl", net_with(rule, 200, '{"login":"someoneelse","bio":"please log in to my site"}'))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"

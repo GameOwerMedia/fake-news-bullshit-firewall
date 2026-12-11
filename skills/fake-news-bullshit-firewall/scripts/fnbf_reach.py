@@ -104,7 +104,8 @@ _CHALLENGE = ("just a moment", "checking your browser", "attention required", "e
               "verify you are human", "verify you are a human", "unusual traffic from your", "client challenge",
               "are you a robot", "pardon our interruption", "you have been blocked", "press & hold", "access denied",
               "px-captcha", "captcha")
-_CHALLENGE_WEAK = ("access denied", "captcha", "press & hold")      # words an ordinary article can contain: only a short page or a title is trusted with them
+_CHALLENGE_WEAK = ("access denied", "captcha", "press & hold")      # words an ordinary article can contain: only a short page or a title that is no more than the phrase is trusted with them
+_TITLE_SPLIT = re.compile(r"\s[|:–—•-]\s|[|•]")
 _LOGIN_TEXT = ("sign in to continue", "log in to continue", "please log in", "please sign in", "you must be logged in",
                "you need to be logged in", "sign in to view", "log in to view", "create an account to continue")
 _PAYWALL_TEXT = ("subscribe to continue reading", "subscribe to read", "subscribers only", "for subscribers only",
@@ -115,6 +116,18 @@ _LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login
 # =================================================================================================
 # helpers
 # =================================================================================================
+
+
+def _title_is_block(title: str) -> bool:
+    """Whether a page title is a bot-check or access-denied title: one of its parts is the phrase itself ("Access Denied",
+    "Captcha | Example News") and no more than two other words stand beside it. An article title that merely contains the
+    phrase ("Access Denied: how the courts decide press cases") is no block."""
+    t = re.sub(r"\s+", " ", title.strip().lower())
+    parts = [p.strip() for p in _TITLE_SPLIT.split(t) if p.strip()]
+    for i, part in enumerate(parts):
+        if part.strip(" .!") in _CHALLENGE_WEAK:
+            return sum(len(p.split()) for j, p in enumerate(parts) if j != i) <= 2
+    return False
 
 
 def _utc(now=None) -> str:
@@ -767,21 +780,21 @@ class Reach:
         req = urllib.parse.urlsplit(url)
         fh, rh = _host(resp.url), _host(url)
         short = len(text) < SHORT_TEXT
-        redirected = resp.url != url
+        visible = (page["title"] + "\n" + text).lower()               # what a reader sees: a script or a class name does not make a page a bot check
         head = (page["title"] + "\n" + text[:HEAD_CHARS]).lower()      # where a wall page says what it is, however long the rest of it is
         on_login_path = bool(_LOGIN_PATH.search(final.path))
         if (on_login_path and not _LOGIN_PATH.search(req.path)) or (
                 fh != rh and fh.startswith(("login.", "signin.", "sign-in.", "accounts.", "consent."))):
             run.fail(LOGIN_REQUIRED, "the request was redirected to a login page")
             return None
-        if any(m in low[:80_000] for m in _CHALLENGE) if (short or redirected) else (
-                any(m in head for m in _CHALLENGE if m not in _CHALLENGE_WEAK) or "access denied" in page["title"].lower()):
+        if any(m in visible for m in _CHALLENGE) if short else (
+                any(m in head for m in _CHALLENGE if m not in _CHALLENGE_WEAK) or _title_is_block(page["title"])):
             run.fail(PLATFORM_BLOCKED, "the page is a bot check or captcha; no way around it is attempted")
             return None
         if req.path not in ("", "/") and final.path in ("", "/"):
             run.fail(UPSTREAM_BROKEN, "the request was redirected to the site root instead of the requested page")
             return None
-        if (short and (page["has_password_input"] or any(m in low for m in _LOGIN_TEXT))) or (
+        if (short and (page["has_password_input"] or any(m in visible for m in _LOGIN_TEXT))) or (
                 not short and (any(m in head for m in _LOGIN_TEXT) or (on_login_path and page["has_password_input"]))):
             run.fail(LOGIN_REQUIRED, "the page asks the visitor to sign in")
             return None

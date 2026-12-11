@@ -572,6 +572,13 @@ def _same_path(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+def _same_query(a: str, b: str) -> bool:
+    """Whether two query strings ask for the same thing (the order of the parameters, letter case and percent-encoding do not
+    matter): a redirect that keeps the path and changes the query can answer about another name."""
+    norm = lambda x: sorted((k.casefold(), v.casefold()) for k, v in urllib.parse.parse_qsl(x or "", keep_blank_values=True))  # noqa: E731
+    return norm(a) == norm(b)
+
+
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
     low = ctx.lower[:200_000]
     for m in STRONG_BLOCK_TEXT:
@@ -612,7 +619,7 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
     if req_path.strip("/") and not fin.path.strip("/"):
         return out(UNKNOWN, "REDIRECT_TO_ROOT", "the request was redirected to the site's front page; its answer says nothing about this account")
-    if not _same_path(fin.path, req_path):
+    if not _same_path(fin.path, req_path) or not _same_query(fin.query, urllib.parse.urlsplit(request_url).query):
         return out(UNKNOWN, "REDIRECTED_PATH", "the request was redirected to another page of the site (possibly another account); "
                                                "its answer says nothing about this name")
     if status >= 500:
@@ -620,10 +627,13 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
             return out(BLOCKED, "CHALLENGE_PAGE", f"HTTP {status} with a challenge page")
         return out(UNKNOWN, "UPSTREAM_5XX", f"HTTP {status}: the site had a server error; this is not evidence about the account")
 
-    if ctx.json is _MISSING and any(m in ctx.lower[:200_000] for m in LOGIN_TEXT):
+    login_text = any(m in ctx.lower[:200_000] for m in LOGIN_TEXT)
+    if ctx.json is _MISSING and login_text:
         return out(BLOCKED, "LOGIN_REQUIRED", "the page asks the visitor to sign in; this is not evidence about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
+    if login_text and not present:           # a JSON answer that asks for a sign-in is neither an absence nor a presence (a positive marker that compares the name still counts)
+        return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
     absent_sig = next((s for s in rule["absence"] if _signal_hit(s, ctx)), None)
     bt = _block_text(ctx, weak_any_size=bool(present or absent_sig is not None))
     if bt:
