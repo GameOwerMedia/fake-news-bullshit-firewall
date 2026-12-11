@@ -554,3 +554,35 @@ def test_one_call_can_ask_for_its_own_redirect_switch_and_a_shorter_deadline():
     with pytest.raises(nf.FetchError) as e:                      # a call cannot make the deadline longer than the fetcher's own
         f("https://example.com/a", "GET", {}, deadline=1000)
     assert e.value.code == "TIMEOUT"
+
+
+# ------------------------------------------------------------------------------------------------ a name handed to a third party
+
+def test_a_name_is_resolved_once_and_every_address_has_to_be_public_before_it_is_handed_over():
+    calls = []
+
+    def many(host, port):
+        calls.append(host)
+        return ["93.184.216.34", "10.0.0.8"]
+    assert "10.0.0.8" in nf.third_party_problem("https://mixed.example.com/x", resolver=many) and calls == ["mixed.example.com"]
+    assert nf.third_party_problem("https://fine.example.com/x", resolver=lambda h, p: ["93.184.216.34", "2606:4700:4700::1111"]) is None
+    assert nf.third_party_problem("https://93.184.216.34/x", resolver=lambda h, p: pytest.fail("an IP literal needs no lookup")) is None
+    assert nf.third_party_problem("http://127.0.0.1/", resolver=lambda h, p: pytest.fail("no lookup"))
+    assert nf.third_party_problem("ftp://example.com/", resolver=lambda h, p: pytest.fail("no lookup"))
+    assert nf.third_party_problem("https://empty.example.com/", resolver=lambda h, p: [])
+
+
+def test_a_lookup_that_does_not_answer_in_time_means_the_name_is_not_handed_over():
+    import threading
+    import time
+    release = threading.Event()
+
+    def hang(host, port):
+        release.wait(5)
+        return ["93.184.216.34"]
+    t0 = time.monotonic()
+    try:
+        why = nf.third_party_problem("https://slow.example.com/", seconds=0.2, resolver=hang)
+    finally:
+        release.set()
+    assert why and "TIMEOUT" in why and time.monotonic() - t0 < 3

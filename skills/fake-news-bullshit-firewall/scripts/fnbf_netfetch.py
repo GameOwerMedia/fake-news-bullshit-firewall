@@ -163,6 +163,38 @@ def _resolve_within(resolve, host: str, port: int, seconds: float) -> list[str]:
     return box["addrs"]
 
 
+def third_party_problem(url: str, seconds: float = 10.0, resolver=None) -> str | None:
+    """Why an address must not be handed to a third party (an archive service, a reading proxy), or None. The string rules of
+    the guard first; then the name is resolved once, here, and every address it gives has to be public: a name that points at
+    a private address is not sent either, and a name that does not resolve here cannot be shown to be public. The lookup is
+    bounded by ``seconds`` and counted with the other lookups that are still waiting."""
+    why = _ng.url_problem(url)
+    if why:
+        return why
+    p = urllib.parse.urlsplit(url.strip())
+    host = p.hostname or ""
+    try:
+        ipaddress.ip_address(host)
+        return None                                    # an IP literal was judged as written
+    except ValueError:
+        pass
+    try:
+        host = host.encode("idna").decode("ascii") if not host.isascii() else host
+    except UnicodeError:
+        return "host name cannot be encoded"
+    try:
+        addrs = _resolve_within(resolver or _resolve, host, p.port or (443 if p.scheme == "https" else 80), seconds)
+    except FetchError as exc:
+        return f"{host} cannot be resolved here ({exc.code}), so it cannot be shown to be a public address"
+    if not addrs:
+        return f"{host} has no address"
+    for a in addrs:
+        bad = address_problem(a)
+        if bad:
+            return f"{host}: {bad}"
+    return None
+
+
 def _open(scheme: str, host: str, ip: str, port: int, timeout: float):
     """One connection to an already-checked address. SNI and Host stay the original host name. The socket is attached to the
     connection before the TLS handshake starts, so the deadline timer of http_get can close it while a peer dribbles the

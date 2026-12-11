@@ -44,7 +44,7 @@ from pathlib import Path
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:          # lets "python -I fnbf_reach.py" find fnbf_netguard
     sys.path.insert(0, _HERE)
-import fnbf_netguard as _ng  # noqa: E402  (string-level address rule, used before a URL is handed to a third party)
+import fnbf_netfetch as _nf  # noqa: E402  (the one name lookup before a URL is handed to a third party)
 
 __version__ = "0.4.0"
 TOOL_NAME = "fnbf-reach"                 # a repo that vendors this file sets its own tool name here
@@ -867,9 +867,10 @@ class Reach:
     def _third_party_problem(url: str) -> str | None:
         """Why this address must not be handed to a proxy or an archive service: the same rule as every other FNBF fetch
         (loopback, private, link-local, shared and metadata addresses, local names, odd ports), applied to the text of the
-        address (the caller has run ``url_problem`` already). No name is resolved here, because this module opens no sockets:
-        a name that points at a private address is refused by the fetcher itself when it connects."""
-        return _ng.url_problem(url)
+        address (the caller has run ``url_problem`` already), and the name is resolved once by the guard's fetcher module (this
+        module opens no sockets itself): when any address it gives is not public, or the name does not resolve, the address is
+        not handed over."""
+        return _nf.third_party_problem(url)
 
     def _jina(self, run: _Run, url: str, primary) -> bool:
         svc = THIRD_PARTY_READERS["jina"]

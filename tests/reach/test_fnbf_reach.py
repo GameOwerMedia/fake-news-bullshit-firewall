@@ -1433,3 +1433,66 @@ def test_a_sign_in_sentence_in_a_script_does_not_make_a_short_page_a_login_wall(
     page = ("<html><head><title>Harbour notes</title><script>var msg = 'please log in to comment';</script></head><body><p>"
             + "A short note about the ferry timetable. " * 8 + "</p></body></html>")
     assert mk(web_net(page_body=page))[0].web(PAGE)["status"] == "OK"
+
+
+# =============================================================================================== a name is resolved once before it is handed to a third party
+
+def _answers(*addrs):
+    import socket
+
+    def lookup(host, port, *a, **k):
+        return [(socket.AF_INET6 if ":" in x else socket.AF_INET, socket.SOCK_STREAM, 6, "", (x, port)) for x in addrs]
+    return lookup
+
+
+@pytest.mark.parametrize("addrs", [("10.1.2.3",), ("93.184.216.34", "169.254.169.254"), ("127.0.0.1",), ("::1",), ("100.64.0.9",)])
+def test_a_name_that_points_at_a_private_address_is_not_sent_to_the_archive_service_or_the_proxy(monkeypatch, addrs):
+    import fnbf_netguard
+    monkeypatch.setattr(fnbf_netguard, "_getaddrinfo", _answers(*addrs))
+    net = FakeNet().add("https://r.jina.ai/", 200, jina_text())
+    r, _ = mk(net, allow_third_party=("jina",))
+    for call in (lambda: r.archive_availability("https://sneaky.example.com/page"), lambda: r.archive_snapshot("https://sneaky.example.com/page")):
+        res = check_envelope(call())
+        assert res["status"] == "REFUSED_BY_GUARD" and res["error"]["final"] is True and "not sent to the archive service" in res["error"]["message"]
+    run = cr._Run(r, "web", "https://sneaky.example.com/page")
+    assert r._jina(run, "https://sneaky.example.com/page", (cr.UNREADABLE, None)) is False
+    assert run.status == "REFUSED_BY_GUARD" and run.third_party is None
+    assert net.calls == []
+
+
+def test_a_name_that_does_not_resolve_here_is_not_sent_either(monkeypatch):
+    import socket
+    import fnbf_netguard
+
+    def nxdomain(host, port, *a, **k):
+        raise socket.gaierror(-2, "Name or service not known")
+    monkeypatch.setattr(fnbf_netguard, "_getaddrinfo", nxdomain)
+    net = FakeNet()
+    res = check_envelope(mk(net)[0].archive_availability("https://nowhere.example.com/"))
+    assert res["status"] == "REFUSED_BY_GUARD" and "cannot be resolved" in res["error"]["message"] and net.calls == []
+
+
+def test_the_name_is_resolved_once_for_the_hand_over(monkeypatch):
+    import fnbf_netguard
+    seen = []
+    base = _answers("93.184.216.34")
+
+    def counting(host, port, *a, **k):
+        seen.append(host)
+        return base(host, port)
+    monkeypatch.setattr(fnbf_netguard, "_getaddrinfo", counting)
+    net = FakeNet().add(AVAIL, 200, fx_bytes("archive_empty.json"))
+    assert mk(net)[0].archive_availability("https://example.com/")["status"] == "OK"
+    assert seen == ["example.com"]
+
+
+@pytest.mark.parametrize("target", ["ftp://example.com/x", "https://exa mple.com/", "javascript:alert(1)", "https://user:pw@example.com/", "not a url"])
+def test_a_malformed_address_or_another_scheme_is_bad_input_not_a_guard_refusal(target):
+    net = FakeNet()
+    for call in (lambda r: r.archive_availability(target), lambda r: r.archive_snapshot(target)):
+        res = check_envelope(call(mk(net)[0]))
+        assert res["status"] == "BAD_INPUT", target
+    assert net.calls == []
+    for action in ("availability", "snapshot"):
+        code, out, err = cli(["archive", action, target])
+        assert code == 2, (target, action, code)       # a bad address is bad input (exit 2), not a refusal by the guard (exit 1)
