@@ -1043,10 +1043,74 @@ def test_a_json_answer_that_asks_for_a_sign_in_is_neither_absence_nor_presence()
     assert r["state"] == h.NOT_FOUND
 
 
-def test_a_positive_marker_that_compares_the_name_still_counts_when_a_json_profile_says_please_log_in():
+def test_a_sign_in_message_anywhere_in_a_json_answer_is_no_answer_whatever_the_markers_say():
     rule = _gh()
-    body = '{"login":"fixtureowl","bio":"please log in to my site"}'
-    r = site(rule, "fixtureowl", net_with(rule, 200, body))
-    assert r["state"] == h.EXISTS
-    r = site(rule, "fixtureowl", net_with(rule, 200, '{"login":"someoneelse","bio":"please log in to my site"}'))
+    for body in ('{"login":"fixtureowl","bio":"please log in to my site"}',                     # the name is there and a marker compares it
+                 '{"login":"fixtureowl","meta":{"notes":[{"text":"You must be logged in"}]}}',  # nested list of objects
+                 '{"login":"fixtureowl","please sign in":true}',                              # a key
+                 '{"login":"fixtureowl","bio":"please\\u0020sign in"}',                          # hidden behind an escape in the raw text
+                 '{"login":"someoneelse","bio":"please log in to my site"}'):
+        r = site(rule, "fixtureowl", net_with(rule, 200, body))
+        assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", body
+
+
+def test_a_text_marker_that_names_nobody_cannot_turn_a_sign_in_answer_into_a_presence():
+    rule = {**_gh(), "presence": {"status": [200], "marker": {"type": "text", "contains": "ok"}}}
+    r = site(rule, "fixtureowl", net_with(rule, 200, '{"msg":"please sign in","ok":false}'))
     assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED"
+    r = site(rule, "fixtureowl", net_with(rule, 200, '{"msg":"fine","ok":false}'))                # the same rule without the message is why it is refused at load
+    assert r["state"] == h.EXISTS
+
+
+@pytest.mark.parametrize("final", ["https://api.github.com/wp-login.php", "https://api.github.com/login%2Ephp", "https://api.github.com/log%69n",
+                                   "https://api.github.com/sign-in?next=/users/fixtureowl"])
+def test_a_redirect_to_a_sign_in_path_is_no_answer_whatever_the_body_says(final):
+    rule = _gh()
+    r = site(rule, "fixtureowl", net_with(rule, 200, '{"login":"fixtureowl"}', final_url=final))
+    assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", r
+
+
+def _with_marker(marker):
+    rule = copy.deepcopy(_gh())
+    rule["presence"]["marker"] = marker
+    return rule
+
+
+NAMED = {"type": "json_field", "path": "login", "equals_name": True}
+
+
+@pytest.mark.parametrize("marker", [
+    {"type": "text", "contains": "ok"},
+    {"type": "text", "contains": ["ok", "@{name}"]},                                  # one pattern without the name would hit alone
+    {"type": "json_field", "path": "login", "exists": True},
+    {"type": "json_field", "path": "login", "non_empty": True},
+    {"type": "body_equals", "value": "ok"},
+    {"any_of": [NAMED, {"type": "text", "contains": "ok"}]},                           # a group where one member can hit alone
+    {"any_of": [{"type": "json_field", "path": "id", "exists": True}, NAMED]},
+    {"all_of": [{"type": "text", "contains": "ok"}, {"type": "json_field", "path": "login", "non_empty": True}]},   # no member compares the name
+])
+def test_a_presence_marker_that_does_not_compare_the_name_is_refused_at_load(marker):
+    assert any("compare the queried name" in p for p in h.validate_rule(_with_marker(marker)))
+
+
+@pytest.mark.parametrize("marker", [
+    NAMED,
+    {"type": "json_field", "path": "login", "equals": "{name}"},
+    {"type": "text", "contains": "@{name}"},
+    {"type": "text", "contains": ["@{name}", "/{name}\""]},
+    {"any_of": [NAMED, {"type": "text", "contains": "<title>{name} ("}]},
+    {"all_of": [{"type": "json_field", "path": "id", "non_empty": True}, NAMED]},      # another member of the same all_of group compares the name
+    {"all_of": [{"type": "text", "contains": "ok"}, {"type": "text", "contains": "@{name}"}]},
+])
+def test_a_presence_marker_that_compares_the_name_is_accepted(marker):
+    assert not [p for p in h.validate_rule(_with_marker(marker)) if "marker" in p]
+
+
+def test_a_marker_that_compares_the_name_compares_it_before_any_other_test_returns():
+    marker = {"type": "json_field", "path": "login", "equals_name": True, "exists": True}
+    rule = _with_marker(marker)
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"someoneelse"}'))["state"] != h.EXISTS
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"fixtureowl"}'))["state"] == h.EXISTS
+    marker = {"type": "json_field", "path": "login", "equals_name": True, "non_empty": True}
+    rule = _with_marker(marker)
+    assert site(rule, "fixtureowl", net_with(rule, 200, '{"login":"someoneelse"}'))["state"] != h.EXISTS

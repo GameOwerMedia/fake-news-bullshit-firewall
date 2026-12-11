@@ -88,7 +88,7 @@ STRONG_BLOCK_TEXT = ("just a moment", "checking your browser", "attention requir
                      "/__challenge/", "px-captcha", "cf-chl-", "request blocked", "bot verification", "incapsula incident")
 WEAK_BLOCK_TEXT = ("captcha", "access denied", "blocked")    # only trusted on small pages
 WEAK_BLOCK_MAX_BODY = 20_000
-LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
+LOGIN_PATH = re.compile(r"/(?:wp-)?(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
 LOGIN_TEXT = ("sign in to continue", "log in to continue", "please log in", "please sign in", "you must be logged in",
               "you need to be logged in", "sign in to view", "log in to view")     # a page that asks the visitor to sign in is not an answer about the account
 
@@ -266,8 +266,17 @@ def _check_signal(sig, label, problems, *, absence: bool):
 
 
 def _names_the_account(m) -> bool:
-    """True when a leaf marker compares the queried name (the field equals the name, or equals text built from it)."""
-    return isinstance(m, dict) and m.get("type") == "json_field" and (bool(m.get("equals_name")) or "{name}" in str(m.get("equals", "")))
+    """True when a leaf marker compares the queried name: a JSON field that equals the name (or text built from it), or text of
+    the page that holds the name in every pattern it looks for."""
+    if not isinstance(m, dict):
+        return False
+    if m.get("type") == "json_field":
+        return bool(m.get("equals_name")) or "{name}" in str(m.get("equals", ""))
+    if m.get("type") == "text":
+        c = m.get("contains")
+        c = [c] if isinstance(c, str) else c
+        return isinstance(c, list) and bool(c) and all(isinstance(x, str) and "{name}" in x for x in c)
+    return False
 
 
 def _check_marker(m, label, problems, *, named=False):
@@ -286,9 +295,10 @@ def _check_marker(m, label, problems, *, named=False):
         problems.append(f"{label}: a positive marker must come from the page body, not from status or redirect")
         return
     _check_signal(m, label, problems, absence=False)
-    if isinstance(m, dict) and m.get("type") == "json_field" and not named and not _names_the_account(m):
-        problems.append(f"{label}: a positive JSON marker must compare the queried name (equals_name), "
-                        "or the record of another account would count as this one")
+    if isinstance(m, dict) and not named and not _names_the_account(m):
+        problems.append(f"{label}: a positive marker must compare the queried name (a JSON field with equals_name, or text that "
+                        "holds {name}), or a page about another account would count as this one; a member of the same all_of "
+                        "group may do it instead")
 
 
 def validate_rule(rule) -> list[str]:
@@ -500,19 +510,19 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
     if t == "json_empty":
         return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
     v = _jget(j, sig["path"])
+    if sig.get("equals_name") or "equals" in sig:       # the name (or the text built from it) is compared first: no other test of this marker returns before it
+        if not isinstance(v, str):
+            return False
+        if sig.get("equals_name"):
+            return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
+        want = _fill(sig["equals"], ctx.name)
+        return v == want if sig.get("case_sensitive") else _norm(v) == _norm(want)
     if sig.get("exists"):
         return v is not _MISSING
     if v is _MISSING or v is None:
         return False
     if sig.get("non_empty"):
         return v not in ("", [], {}) and v is not False
-    if not isinstance(v, str):
-        return False
-    if sig.get("equals_name"):
-        return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
-    if "equals" in sig:
-        want = _fill(sig["equals"], ctx.name)
-        return v == want if sig.get("case_sensitive") else _norm(v) == _norm(want)
     return False
 
 
@@ -579,6 +589,27 @@ def _same_query(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+def _json_text(obj, limit: int = 200_000) -> str:
+    """The text of a parsed JSON answer in lower case: every key and every string value, nested objects and lists included
+    (bounded in depth and size), so a sign-in message the raw text hides behind an escape is still read."""
+    parts: list[str] = []
+    size = 0
+    stack = [(obj, 0)]
+    while stack and size < limit:
+        o, depth = stack.pop()
+        if isinstance(o, str):
+            parts.append(o)
+            size += len(o)
+        elif depth < 40 and isinstance(o, dict):
+            for k, v in o.items():
+                parts.append(str(k))
+                size += len(str(k))
+                stack.append((v, depth + 1))
+        elif depth < 40 and isinstance(o, list):
+            stack.extend((x, depth + 1) for x in o)
+    return "\n".join(parts).lower()[:limit]
+
+
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
     low = ctx.lower[:200_000]
     for m in STRONG_BLOCK_TEXT:
@@ -611,11 +642,12 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     fh = _host(resp.url)
     req_path = urllib.parse.urlsplit(request_url).path
     fin = urllib.parse.urlsplit(resp.url)
+    fin_path = urllib.parse.unquote(fin.path)             # "login%2Ephp" is the login page too
     if fh and fh not in _allowed_hosts(rule, name):
-        if fh.startswith(("consent.", "accounts.", "login.", "signin.", "sign-in.")) or LOGIN_PATH.search(fin.path):
+        if fh.startswith(("consent.", "accounts.", "login.", "signin.", "sign-in.")) or LOGIN_PATH.search(fin_path):
             return out(BLOCKED, "CONSENT_OR_LOGIN_WALL", f"redirected to {fh}: a consent or login page")
         return out(UNKNOWN, "OFF_SITE_REDIRECT", f"the request ended on {fh}, outside this site's own hosts")
-    if LOGIN_PATH.search(fin.path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
+    if LOGIN_PATH.search(fin_path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(urllib.parse.unquote(req_path)):
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
     if req_path.strip("/") and not fin.path.strip("/"):
         return out(UNKNOWN, "REDIRECT_TO_ROOT", "the request was redirected to the site's front page; its answer says nothing about this account")
@@ -627,13 +659,14 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
             return out(BLOCKED, "CHALLENGE_PAGE", f"HTTP {status} with a challenge page")
         return out(UNKNOWN, "UPSTREAM_5XX", f"HTTP {status}: the site had a server error; this is not evidence about the account")
 
-    login_text = any(m in ctx.lower[:200_000] for m in LOGIN_TEXT)
-    if ctx.json is _MISSING and login_text:
-        return out(BLOCKED, "LOGIN_REQUIRED", "the page asks the visitor to sign in; this is not evidence about the account")
+    # A sign-in message anywhere in the answer (any key or value of a JSON body, nested lists included) is no answer about the
+    # account, whatever a marker says.
+    login_text = any(m in ctx.lower[:200_000] for m in LOGIN_TEXT) or (
+        ctx.json is not _MISSING and any(m in _json_text(ctx.json) for m in LOGIN_TEXT))
+    if login_text:
+        return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
-    if login_text and not present:           # a JSON answer that asks for a sign-in is neither an absence nor a presence (a positive marker that compares the name still counts)
-        return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
     absent_sig = next((s for s in rule["absence"] if _signal_hit(s, ctx)), None)
     bt = _block_text(ctx, weak_any_size=bool(present or absent_sig is not None))
     if bt:

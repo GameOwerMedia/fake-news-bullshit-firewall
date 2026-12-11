@@ -1,5 +1,5 @@
 {
-  "manifest_version": "2026-12-10.1",
+  "manifest_version": "2026-12-11.1",
   "about": "Own site rules for fnbf_handles, written from our own observation of each site's public behaviour on the date in 'verified'. Pinned to the release: never downloaded or updated at run time. A rule is shipped only after the self-test passed by hand (a name that certainly exists must give EXISTS, a random 20-character name must give NOT_FOUND). Rules in the 'cannot_check_without_login' class are listed so that a request for them returns UNKNOWN with a reason instead of a guess.",
   "rules": [
     {
@@ -175,10 +175,10 @@
       "absence": [
         {"type": "text", "contains": ["you can contact <a class=\"tgme_username_link\""], "when_status": [200]}
       ],
-      "presence": {"status": [200], "marker": {"type": "text", "contains": "class=\"tgme_page_title\""}},
+      "presence": {"status": [200], "marker": {"all_of": [{"type": "text", "contains": "class=\"tgme_page_title\""}, {"type": "text", "contains": "@{name}"}]}},
       "known_name": "telegram",
       "verified": "2026-12-10",
-      "notes": "The page answers 200 for every name; an existing public name shows a title block, a free name shows the 'you can contact' invitation instead. If both or neither are seen the result is UNKNOWN."
+      "notes": "The page answers 200 for every name; an existing public name shows a title block, a free name shows the 'you can contact' invitation instead. If both or neither are seen the result is UNKNOWN. The positive marker holds the queried name as well as the title block."
     },
     {
       "id": "gravatar",
