@@ -67,7 +67,7 @@ def test_the_domains_export_holds_only_valid_public_domain_names():
 
 def test_the_domains_export_lower_cases_converts_idna_and_lists_a_name_once():
     assert _domains_of(["Example.COM", "example.com", " example.com "]) == ["example.com"]
-    assert _domains_of(["Bücher.Example", "xn--bcher-kva.example"]) == ["xn--bcher-kva.example"]
+    assert _domains_of(["B\u00fccher.Example", "xn--bcher-kva.example"]) == ["xn--bcher-kva.example"]
     assert _domains_of(["x" * 63 + ".a-b.example", "1-2.example", "xn--bcher-kva.example"]) == sorted(["x" * 63 + ".a-b.example", "1-2.example", "xn--bcher-kva.example"])
 
 

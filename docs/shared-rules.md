@@ -19,7 +19,7 @@ published). **Do not edit a copied file here**: a fix is made in the shared sour
 
 The core imports nothing from `fnbf_*`, `smbf_*`, `gbf_*` or `aibf_*`; what a host has (OCR, exiftool) comes in as functions in `ctx`. FNBF's own part is `fnbf_modules.py` (bounded input, the `checks.spread` projection,
 the claim drafts, the host tools), the commands and the MCP tools. GBF's own fetching, report builder, scale, cross-exam, MCP server and installers were **not** taken over, and the GBF scale parts are not a scale of FNBF.
-The `domains` export keeps the GBF format byte for byte (headers still say "GBF" on purpose); `tests/test_guru_domains.py` compares it with a stored GBF fixture, and with the live GBF module when `GBF_SCRIPTS_DIR`
+The `domains` export keeps the GBF format byte for byte for valid input (headers still say "GBF" on purpose) and lists only valid public domain names; `tests/test_guru_domains.py` compares it with a stored GBF fixture, and with the live GBF module when `GBF_SCRIPTS_DIR`
 points at the scripts folder of a GBF checkout.
 
 ## How the copy is checked
@@ -48,7 +48,7 @@ sha256 over the LF form of each file. "version" is the `SOURCE_VERSION` of a mod
 | `tests/test_guru.py` | test | guru | - | `050688f44a8ce499c9d940e0d9a6f5a6c27faa4b214e3dd8ff1b48daf0bc547c` | `9b8a4bf1f4c120ca7074301986e54d6ca05a4aa25d624c603f50ed60dc1a8290` |
 | `tests/test_guru_business.py` | test | guru | - | `754b23b18e9931af006a493347baa968b83332ea3f242eee8946dc762c1370d2` | `0792bb4a5cecd6ed9af1c86cd45f09c848949f624dfa0d6f94bae624d6c6c674` |
 | `tests/test_guru_content.py` | test | guru | - | `08a5cd54561b571009ed152c58ded65cb96d71a8e97bfd9449e98e666c733312` | `45174faf076962036556f6c5bb9928d128f9e6ec41e88eb1ffd52a4525b11191` |
-| `tests/test_guru_domains.py` | test | guru | - | `62c2c074e6e6d9c79fb1a2ef208ccf84e586de1475ea740ea03984245c7c2280` | `68f126bacf57ca8cf453255cc462364b76ec925caf924237b4e91e176d9c4bc0` |
+| `tests/test_guru_domains.py` | test | guru | - | `cb2575a7bceb4889f0d55aa4969c7e6a724b1394b760ac91c3b3505bd86143fe` | `2c32c98df6de1bbcbf23737a238b797901924b73ba406910453e10e2dea112c9` |
 | `tests/test_guru_funnel.py` | test | guru | - | `7d9dc6b30447fc9ab23bf24109055188bcf3e031d357b131e01c1b05a97cf5a7` | `8cc689a41f66ff3c938cf23fd178de5642264bf449a8667eef3bd2049e171927` |
 | `tests/test_guru_honest_control.py` | test | guru | - | `583d0c2c09f0689c474fe15eef3b8998c38ce1bc527a7cfd65dafedb26675463` | `181eba4ae104bfc924574ae51b188c3e11bb125a4ec3cd3e0ff7f7fc690e2680` |
 | `tests/test_guru_money.py` | test | guru | - | `11aa78096173044ffec34c0eba618178d02dce78d12823bfdcf2b7934899ae0b` | `c2f56d2a44b22c7bdae854ec83f770801e253a2cbe7db75e21bca3e2ed98b2e7` |

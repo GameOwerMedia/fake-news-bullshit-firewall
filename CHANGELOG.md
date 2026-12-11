@@ -19,7 +19,7 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
     ORGANIC_LIKELY, MIXED or PUSHED_LIKELY with the confidence and the sample size (under 30 posts: low sample, at most MIXED), printed as the first line of the text output. Stored in `checks.spread`; it is context and adds 0 points. MCP tool `analyze_trend`.
   - `fnbf.py guru` (`--text-file`, `--inputs`, `--screenshot`, `--blocklist-format txt|domains|ublock`, `--to-report`): evidence about a course, a coach or a "make money" seller, from text you saved; never financial advice, never a verdict,
     never bought, signed up, logged in, clicked or submitted. The promises it drafts become UNCHECKED claims (G1, G2, ...) that go through the normal verification; the guru signals are not part of the level. MCP tool `analyze_guru` (no path argument).
-    The `domains` export is the GBF format byte for byte.
+    The `domains` export is the GBF format byte for byte for valid input; it lists only valid public domain names (no IP literal, empty label, underscore or single-label host; IDNA for non-ASCII names).
   - `fnbf.py deepfake` and MCP `analyze_deepfake`: a skeleton that returns the provenance already read and SKIPPED ("not implemented in 0.4.0") for the pixel and audio detectors. It adds no signal of its own.
   - `fnbf.py doctor` lists the optional tools of the modules. The MCP server now offers 22 tools.
 - Tests: the copied tests of the shared modules (run by pytest, and by the unittest suite through `tests/test_shared_modules_pytest.py`), the hash table check and an import scan of the module copies
