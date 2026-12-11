@@ -23,6 +23,7 @@ Stdlib only.
 from __future__ import annotations
 
 import http.client
+import inspect
 import json
 import re
 import urllib.error
@@ -140,13 +141,20 @@ def _gunzip(body: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool]:
     return out[:max_bytes], len(out) > max_bytes
 
 
-def default_get(url: str, timeout: int = TIMEOUT, max_bytes: int = MAX_BYTES) -> RawResponse:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows nothing: a 3xx answer comes back as it is (urllib raises it as an HTTPError, which default_get returns)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def default_get(url: str, timeout: int = TIMEOUT, max_bytes: int = MAX_BYTES, follow_redirects: bool = True) -> RawResponse:
     """One public GET. No cookies are kept, no proxy is used, every connection (and so every redirect hop) goes
-    through the address guard. A guard refusal raises Refusal."""
+    through the address guard. A guard refusal raises Refusal. With follow_redirects=False a 3xx answer is returned as it is."""
     why = url_problem(url)
     if why:
         raise Refusal(why)
-    opener = fnbf_netguard.build_opener(_SafeRedirect())
+    opener = fnbf_netguard.build_opener(_SafeRedirect() if follow_redirects else _NoRedirect())
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.4",
         "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4", "Accept-Encoding": "gzip"})
@@ -232,16 +240,30 @@ def robots_url(url: str) -> str:
     return f"{p.scheme}://{p.netloc}/robots.txt"
 
 
+def _takes(fn: Callable, name: str) -> bool:
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def robots_check(url: str, http_get: Callable = default_get, timeout: int = TIMEOUT) -> tuple[bool, str]:
     """(allowed, note). 2xx: the rules apply. 4xx: no rules (allowed, RFC 9309 §2.3.1.3). 5xx, another
     non-2xx/4xx status, or a network error: assumed disallowed (RFC 9309 §2.3.1.4); never read as allowed.
-    A refusal by the address guard is NOT a network error: it raises Refusal and the caller refuses the whole fetch."""
+    robots.txt is never read through a redirect: a 3xx answer (also to the same host with another scheme, or to a www. variant)
+    is "could not be checked", and so is an answer that came from another address than the one asked (a fetcher that followed a
+    redirect itself). A refusal by the address guard is NOT a network error: it raises Refusal and the caller refuses the whole fetch."""
+    robots = robots_url(url)
     try:
-        r = http_get(robots_url(url), timeout, ROBOTS_MAX)
+        r = http_get(robots, timeout, ROBOTS_MAX, **({"follow_redirects": False} if _takes(http_get, "follow_redirects") else {}))
     except Refusal:
         raise
     except FetchError as e:
         return False, f"robots.txt not reachable ({str(e)[:80]}), so it {UNCHECKED_MARK}; assumed disallowed"
+    if 300 <= r.status < 400:
+        return False, f"robots.txt answered with a redirect (HTTP {r.status}), which is not followed, so it {UNCHECKED_MARK}; assumed disallowed"
+    if r.url and not fnbf_netguard.same_address(r.url, robots):
+        return False, f"robots.txt was answered from another address ({urllib.parse.urlsplit(r.url).netloc[:80]}), so it {UNCHECKED_MARK}; assumed disallowed"
     if 200 <= r.status < 300 and (r.truncated or len(r.body) > ROBOTS_MAX):
         return False, f"robots.txt is longer than the {ROBOTS_MAX} byte read limit, so its rules are not guessed and it {UNCHECKED_MARK}; assumed disallowed"
     if 200 <= r.status < 300:

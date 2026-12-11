@@ -206,6 +206,20 @@ class ConnectGuardTests(unittest.TestCase):
             with self.assertRaises(F.Refusal):
                 F.default_get(f"http://127.0.0.1:{port}/start")
 
+    def test_a_redirect_is_returned_as_it_is_when_the_fetcher_is_told_not_to_follow_it_and_robots_txt_never_follows(self):
+        srv = serve(Redirecting)
+        srv.location = "http://www.news.example.com/robots.txt"
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        with only_loopback():
+            r = F.default_get(f"http://127.0.0.1:{port}/robots.txt", follow_redirects=False)
+            allowed, note = F.robots_check(f"http://127.0.0.1:{port}/politics/a")
+        self.assertEqual((r.status, r.headers.get("location")), (302, "http://www.news.example.com/robots.txt"))
+        self.assertFalse(allowed)
+        self.assertEqual(F.robots_status(note), F.ROBOTS_UNCHECKED, note)
+        self.assertEqual(len(srv.hits), 2, "one request for each call: the redirect was never followed")
+
     def test_verify_fetch_goes_through_the_same_guard(self):
         srv = serve(Redirecting)
         srv.location = "http://100.100.100.200/"

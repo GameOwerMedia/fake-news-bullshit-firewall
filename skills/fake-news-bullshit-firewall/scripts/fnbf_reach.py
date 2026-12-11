@@ -763,13 +763,19 @@ class Reach:
                 return True
             run.fail(DISALLOWED_BY_ROBOTS, f"robots.txt of {p.netloc} disallows this path for {TOOL_NAME}; nothing was fetched")
             return False
-        resp = self._get(run, robots, backend="robots", limit=ROBOTS_MAX, accept_404=True)
+        resp = self._get(run, robots, backend="robots", limit=ROBOTS_MAX, accept_404=True, no_follow=True)   # never read through a redirect
         if resp is None:
             if run.status in (REFUSED_BY_GUARD, RATE_LIMITED, BAD_INPUT):
                 return False                       # a refusal is never read as "allowed"
             why = ((run.error or {}).get("message") or "no answer")[:120]
             run.status, run.error = OK, None
             run.fail(ROBOTS_UNCHECKED, f"could not check robots.txt of {p.netloc} ({why}); assumed disallowed, nothing was fetched")
+            return False
+        if 300 <= resp.status < 400 or not self._same_target(resp.url, robots):
+            # a redirect is never followed for robots.txt (also to the same host with another scheme, or to a www. variant), and an answer
+            # that came from another address (a fetcher that followed a redirect itself) is the answer of another site
+            run.fail(ROBOTS_UNCHECKED, f"could not check robots.txt of {p.netloc} (it was redirected: HTTP {resp.status} from "
+                                       f"{_host(resp.url)}); assumed disallowed, nothing was fetched")
             return False
         if 400 <= resp.status < 500:
             run.robots[robots] = None

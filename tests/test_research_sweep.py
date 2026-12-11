@@ -170,6 +170,39 @@ class HopSite:
         return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": self.pages.get(url, page(url))}
 
 
+class RobotsRedirectTests(Base):
+    """robots.txt is never read through a redirect, in the research engine as in `check`: any 3xx answer, and an answer that came
+    from another address (another host, a www. variant, another scheme), means it could not be checked."""
+
+    def test_robots_txt_is_asked_without_following_and_every_3xx_means_it_could_not_be_checked(self):
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                net = HopSite(status={"https://a.example/robots.txt": status})
+                eng, st = self.engine(net, sub=f"run{status}")
+                out = eng.fetch("https://a.example/page")
+                self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+                self.assertIn(f"HTTP {status}", out["refused"])
+                self.assertEqual(net.calls, ["https://a.example/robots.txt"])
+                self.assertEqual(net.follow, [False])
+                self.assertEqual(st.source_ids(), [])
+
+    def test_an_answer_from_a_www_variant_or_another_scheme_is_no_answer_of_this_address(self):
+        for answered in ("https://www.a.example/robots.txt", "http://a.example/robots.txt", "https://a.example/robots.txt?x=1",
+                         "https://b.example/robots.txt"):
+            with self.subTest(answered=answered):
+                net = HopSite(robots_redirect={"https://a.example/robots.txt": answered})
+                eng, st = self.engine(net, sub="run" + str(abs(hash(answered))))
+                out = eng.fetch("https://a.example/page")
+                self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+                self.assertNotIn("https://a.example/page", net.calls)
+
+    def test_a_missing_robots_txt_at_its_own_address_still_means_no_rules(self):
+        net = HopSite()
+        eng, st = self.engine(net)
+        self.assertIn("source", eng.fetch("https://a.example/page"))
+        self.assertEqual(net.follow[0], False)
+
+
 class HopWalkTests(Base):
     def test_a_redirect_through_a_disallowed_hop_is_never_requested(self):
         net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"},

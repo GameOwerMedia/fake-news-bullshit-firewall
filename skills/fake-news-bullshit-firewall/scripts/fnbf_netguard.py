@@ -117,6 +117,19 @@ def url_problem(url: str, *, dns: bool = False, check=None) -> str | None:
     return None
 
 
+def same_address(a: str, b: str) -> bool:
+    """True when two URLs name the same document: the same scheme, host, port, path and query (scheme and host in any case, the
+    fragment is never sent). A robots.txt answer counts for a page only when it came from this address: an answer from
+    another host, another scheme or a www. variant is the answer of another site."""
+    try:
+        pa, pb = urllib.parse.urlsplit(str(a).strip()), urllib.parse.urlsplit(str(b).strip())
+        key = lambda p: (p.scheme.lower(), (p.hostname or "").lower().rstrip("."),   # noqa: E731
+                         p.port or (443 if p.scheme.lower() == "https" else 80), p.path or "/", p.query)
+        return key(pa) == key(pb)
+    except ValueError:
+        return False
+
+
 def resolve_public(host: str, port: int, check=None) -> list:
     """[(family, type, proto, sockaddr)] for `host`, or Refused when ANY resolved address is not public."""
     check = check or ip_problem

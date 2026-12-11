@@ -1139,9 +1139,10 @@ class Engine:
         the token FNBF (else *); a 4xx answer means no rules; a 5xx answer, another status or a network error means the
         page is NOT fetched and the note says "could not be checked" (never "the site disallows"); a refusal by the address
         guard propagates as GuardRefused. A fetcher that refuses robots.txt without an answer (a plain FetchRefused) gave no
-        answer either: the page is not fetched (an offline set of pages should answer HTTP 404, which means no rules). An
-        answer that came from another host (the robots.txt request was redirected away) is no answer either, whatever its
-        status. A file longer than ROBOTS_MAX bytes (or cut by the fetcher) is "could not be checked": its rules are not guessed. A
+        answer either: the page is not fetched (an offline set of pages should answer HTTP 404, which means no rules).
+        robots.txt is never read through a redirect: a 3xx answer (also to the same host with another scheme, or to a www.
+        variant), and an answer that came from another address than the one asked (a fetcher that followed a redirect itself),
+        is no answer, whatever its status. A file longer than ROBOTS_MAX bytes (or cut by the fetcher) is "could not be checked": its rules are not guessed. A
         robots.txt that could not be read because the page's own deadline ran out is not remembered for the origin. One robots.txt
         request per origin (scheme and host: http and https are two) and run; it is counted against the fetch budget (and the
         wall clock) before it is made, and the rules are applied to each URL by its own path."""
@@ -1151,7 +1152,7 @@ class Engine:
             robots_url = origin + "/robots.txt"
             self._budget_check("fetch", spend="robots")
             try:
-                resp = _coerce_response(self._http(robots_url), robots_url)
+                resp = _coerce_response(self._http(robots_url, follow=False), robots_url)      # robots.txt is never read through a redirect
             except (GuardRefused, ResearchError):
                 raise
             except Exception as exc:  # noqa: BLE001 - no answer (a network failure, a refusal without a reason): robots.txt could not be read
@@ -1160,9 +1161,11 @@ class Engine:
                     return False, note            # the time of this page ran out: that says nothing about the origin, so it is not remembered for the next page
                 self._robots[origin] = (None, note, False)
             else:
-                answered_by = urllib.parse.urlsplit(resp.url or robots_url).netloc.lower()
-                if answered_by != p.netloc.lower():
-                    self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered by another host ({answered_by[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
+                if 300 <= resp.status < 400:
+                    self._robots[origin] = (None, f"robots.txt of {p.netloc} answered with a redirect (HTTP {resp.status}), which is not followed, so it {UNCHECKED_MARK}; assumed disallowed", False)
+                elif resp.url and not fnbf_netguard.same_address(resp.url, robots_url):
+                    answered_by = urllib.parse.urlsplit(resp.url).netloc.lower()
+                    self._robots[origin] = (None, f"robots.txt of {p.netloc} was answered from another address ({answered_by[:80]}), so it {UNCHECKED_MARK}; assumed disallowed", False)
                 elif 200 <= resp.status < 300 and (len(resp.body) > ROBOTS_MAX or resp.truncated):
                     # cut at the size limit: the rules of a file that was not read to its end are not guessed
                     self._robots[origin] = (None, f"robots.txt of {p.netloc} is longer than the {ROBOTS_MAX} byte read limit, so its rules are not guessed and it {UNCHECKED_MARK}; assumed disallowed", False)

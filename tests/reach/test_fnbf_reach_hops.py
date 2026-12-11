@@ -137,6 +137,44 @@ def test_a_robots_txt_cut_at_the_read_limit_is_not_read_as_rules():
     assert mk(net)[0].web(PAGE)["status"] == "OK"
 
 
+WWW_ROBOTS = "https://www.news.example.com/robots.txt"
+ROBOTS_TARGETS = [WWW_ROBOTS, "http://news.example.com/robots.txt", ROBOTS + "?again", "https://news.example.com/other/robots.txt"]
+
+
+@pytest.mark.parametrize("status", REDIRECTS)
+@pytest.mark.parametrize("target", ROBOTS_TARGETS)
+def test_robots_txt_is_asked_without_following_and_any_redirect_for_it_means_it_could_not_be_checked(status, target):
+    for rules in ("User-agent: *\nAllow: /\n", ""):                 # the target would have allowed the page, or would have said nothing
+        net = HopNet()
+        moved(net, ROBOTS, target, status)
+        net.add(target, 200 if rules else 404, rules)
+        article(net)
+        res = mk(net)[0].web(PAGE)
+        assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS], (status, target)
+        assert [(a["backend"], a["http_status"]) for a in res["attempts"]] == [("robots", status)]
+
+
+@pytest.mark.parametrize("final", ROBOTS_TARGETS)
+def test_a_fetcher_that_follows_redirects_itself_gives_no_robots_answer_when_it_came_from_another_address(final):
+    for status, body in ((200, "User-agent: *\nAllow: /\n"), (404, "")):
+        net = FakeNet().add(ROBOTS, status, body, final_url=final)
+        article(net)
+        res = mk(net)[0].web(PAGE)
+        assert res["status"] == "ROBOTS_UNCHECKED" and PAGE not in net.urls(), (final, status)
+    net = FakeNet().add(ROBOTS, 404, "", final_url="HTTPS://News.Example.com/robots.txt")      # the same address in other letters is the same address
+    article(net)
+    assert mk(net)[0].web(PAGE)["status"] == "OK"
+
+
+def test_a_feed_reads_robots_txt_the_same_way():
+    net = HopNet()
+    moved(net, ROBOTS, WWW_ROBOTS, 301)
+    net.add(WWW_ROBOTS, 404, "")
+    net.add(FEED, 200, fx_bytes("feed_rss.xml"), {"content-type": "application/xml"})
+    res = mk(net)[0].feed(FEED)
+    assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS]
+
+
 def test_the_robots_read_and_the_hops_of_one_page_share_one_deadline():
     holder = {}
 
