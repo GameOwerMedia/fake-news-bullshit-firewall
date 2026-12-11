@@ -169,6 +169,15 @@ class RobotsRedirectTests(unittest.TestCase):
         net = X.FakeNet({ROBOTS: X.resp(status=404, body="", ctype="text/plain", url="HTTPS://NEWS.EXAMPLE.COM/robots.txt"), URL: PAGE})
         self.assertEqual(F.fetch_page(URL, http_get=net).status, F.OK)             # the same address in other letters is the same address
 
+    def test_a_missing_robots_txt_answered_from_another_address_is_no_answer_however_the_address_differs(self):
+        for answered in ("https://news.example.com/other/robots.txt", "https://news.example.com:8443/robots.txt",
+                         "https://news.example.com/robots.txt?x=1", "https://other.example.com/robots.txt"):
+            for status in (404, 403, 410):
+                with self.subTest(answered=answered, status=status):
+                    net = X.FakeNet({ROBOTS: X.resp(status=status, body="", ctype="text/plain", url=answered), URL: PAGE})
+                    self.check(net)
+                    self.assertEqual(net.calls, [ROBOTS])
+
     def test_a_missing_robots_txt_at_its_own_address_still_means_no_rules(self):
         net = Redirector({ROBOTS: robots("", status=404), URL: PAGE})
         self.assertEqual(F.fetch_page(URL, http_get=net).status, F.OK)
