@@ -54,6 +54,29 @@ def test_export_matches_the_live_gbf_module_when_it_is_here():
         assert live[fmt] == D.export(gold["block_list"], fmt), fmt
 
 
+def _domains_of(values):
+    return D.export([{"type": "domain", "value": v, "reason": "x"} for v in values], "domains").splitlines()[1:]
+
+
+def test_the_domains_export_holds_only_valid_public_domain_names():
+    bad = ["127.0.0.1", "10.0.0.1", "::1", "2001:db8::1", "[::1]", "2130706433", "example..com", ".example.com", "example.com.", "foo_bar", "foo_bar.example.com",
+           "localhost", "-bad.example.com", "bad-.example.com", "a" * 64 + ".example.com", "exa mple.com", "exa$mple.com", "example.123", "", "  "]
+    assert _domains_of(bad) == []
+    assert _domains_of(bad + ["valid-domain.example", "a" * 63 + ".example.com"]) == sorted(["valid-domain.example", "a" * 63 + ".example.com"])
+
+
+def test_the_domains_export_lower_cases_converts_idna_and_lists_a_name_once():
+    assert _domains_of(["Example.COM", "example.com", " example.com "]) == ["example.com"]
+    assert _domains_of(["Bücher.Example", "xn--bcher-kva.example"]) == ["xn--bcher-kva.example"]
+    assert _domains_of(["x" * 63 + ".a-b.example", "1-2.example", "xn--bcher-kva.example"]) == sorted(["x" * 63 + ".a-b.example", "1-2.example", "xn--bcher-kva.example"])
+
+
+def test_the_domains_export_does_not_change_the_other_formats():
+    bl = [{"type": "domain", "value": "127.0.0.1", "reason": "r"}, {"type": "domain", "value": "course.example.com", "reason": "r"}]
+    assert "||127.0.0.1^" in D.export(bl, "ublock") and "domain\t127.0.0.1\tr" in D.export(bl, "txt")
+    assert D.export(bl, "domains") == "# GBF local block list: one domain per line\ncourse.example.com\n"
+
+
 def test_a_block_list_built_from_a_funnel_never_holds_a_platform_or_an_account():
     doms = D.collect(["see https://www.instagram.com/coach and https://pay.example.com/checkout and https://bit.ly/x"], ["https://www.course.example.com/"])
     bl = D.block_list(doms)

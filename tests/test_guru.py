@@ -55,6 +55,12 @@ def test_the_domains_of_the_funnel_and_the_blocklist_export():
     assert "@fictional_coach" not in G.blocklist(res, "txt")
 
 
+def test_the_domains_export_of_a_funnel_with_odd_hosts_holds_only_domain_names():
+    text = "Buy at http://127.0.0.1/pay and http://[::1]/x and http://example..com/y and http://foo_bar/z and https://valid-domain.example/ and @fictional_coach"
+    res = G.run({"text": text, "location": "post"})
+    assert G.blocklist(res, "domains").splitlines()[1:] == ["valid-domain.example"]
+
+
 def test_a_funnel_stops_at_a_form_and_never_submits_it():
     html = '<p>Join now</p><form action="https://pay.example.com/c" method="post"><input name="email" type="email"></form>'
     res = G.run({"pages": [{"url": "https://course.example.com/", "html": html}, {"url": "https://course.example.com/next", "html": "<p>x</p>"}]})

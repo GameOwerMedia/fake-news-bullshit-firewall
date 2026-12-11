@@ -7,6 +7,7 @@ keep the name "GBF" on purpose, so that the files stay compatible with the Guru 
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from urllib.parse import urlsplit
 
@@ -69,11 +70,37 @@ def block_list(doms: list) -> list:
     return out
 
 
+LABEL_RX = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def public_domain(value) -> str:
+    """The lower-cased ASCII (IDNA) form of a public domain name, or "" when the value is not one.
+    Not accepted: IP literals (v4 or v6), an empty label, an underscore or any other character than letters, digits and
+    hyphen in a label, a single label, a label over 63 characters, a label that starts or ends with a hyphen."""
+    if not isinstance(value, str):
+        return ""
+    try:
+        name = value.strip().lower().encode("idna").decode("ascii").lower()
+    except (UnicodeError, ValueError):
+        return ""
+    labels = name.split(".")
+    if len(labels) < 2 or not all(LABEL_RX.fullmatch(x) for x in labels):
+        return ""
+    try:
+        ipaddress.ip_address(name)
+        return ""
+    except ValueError:
+        pass
+    return "" if labels[-1].isdigit() else name
+
+
 def export(block_list: list, fmt: str = "txt") -> str:
-    """Block list entries [{type, value, reason}] -> text. fmt: txt, domains or ublock. Accounts only appear in txt."""
+    """Block list entries [{type, value, reason}] -> text. fmt: txt, domains or ublock. Accounts only appear in txt.
+    The domains format holds only valid public domain names (see public_domain)."""
     doms = sorted({b["value"] for b in block_list if b.get("type") == "domain"})
     if fmt == "domains":
-        return "# GBF local block list: one domain per line\n" + "".join(f"{d}\n" for d in doms)
+        names = sorted({n for n in map(public_domain, doms) if n})
+        return "# GBF local block list: one domain per line\n" + "".join(f"{d}\n" for d in names)
     if fmt == "ublock":
         return "! GBF local block list (uBlock filters); import it yourself\n" + "".join(f"||{d}^\n" for d in doms)
     lines = ["# GBF local block list: evidence in the report; nothing was reported or blocked on any platform"]
