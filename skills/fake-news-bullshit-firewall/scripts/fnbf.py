@@ -284,11 +284,27 @@ def _module_error(exc) -> "CliError":
     return CliError(str(exc))
 
 
-def _print_module(res: dict, as_json: bool) -> None:
+def _trend_answer(res: dict) -> str:
+    """The one-line answer of the trend module (the label, its confidence and the sample), or "" when the module gave no label."""
+    data = res.get("data") or {}
+    if not data.get("label"):
+        return ""
+    sample = data.get("sample") or {}
+    conf = data.get("pushed_confidence")
+    line = f"  answer: {data['label']}" + (f" (confidence {conf:.3f})" if isinstance(conf, (int, float)) and not isinstance(conf, bool) else "")
+    line += f", sample of {sample.get('posts', '?')} posts from {sample.get('accounts', '?')} accounts"
+    if sample.get("low_sample"):
+        line += ", LOW SAMPLE (at most MIXED)"
+    return line + "; context for the claim, not a verdict, 0 points"
+
+
+def _print_module(res: dict, as_json: bool, answer: str = "") -> None:
     if as_json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
         return
     print(f"module {res['module']}: {res['status']}")
+    if answer:
+        print(answer)
     for s in res.get("signals", []):
         print(f"  signal {s['confidence']:.2f} {s['kind']}" + (f" [{s['modality']}]" if s.get("modality") else "") + f": {'; '.join(s['evidence'])[:300]}")
     for ld in res.get("leads", []):
@@ -311,7 +327,7 @@ def cmd_trend(a) -> int:
         if not a.claim:
             raise CliError("--report needs --claim: the id of the claim whose spread this is")
         _store_check(a.report, a.claim, "spread", fnbf_modules.spread_check(res))
-    _print_module(res, a.json)
+    _print_module(res, a.json, _trend_answer(res))
     return 0 if res["status"] in ("OK", "NO_INPUT") else 1
 
 

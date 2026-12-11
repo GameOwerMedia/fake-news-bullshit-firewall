@@ -150,6 +150,34 @@ class Trend(Base):
         self.assertIn("Spread (context only, 0 points): PUSHED_LIKELY", md)
         self.assertIn("Rozprzestrzenianie (tylko kontekst, 0 pkt): PUSHED_LIKELY", fnbf_render.render_markdown(rep, "pl"))
 
+    def test_the_text_output_prints_the_band_the_confidence_and_the_sample(self):
+        for posts, band in ((pushed(), "PUSHED_LIKELY"), (organic(), "ORGANIC_LIKELY")):
+            code, out, err = run("trend", "--posts", str(self.put("posts.json", posts)))
+            self.assertEqual(code, 0, err)
+            lines = out.splitlines()
+            self.assertEqual(lines[0], "module trend: OK")
+            self.assertTrue(lines[1].startswith(f"  answer: {band} (confidence "), lines[1])
+            self.assertIn("sample of 40 posts from 40 accounts", lines[1])
+            self.assertNotIn("LOW SAMPLE", lines[1])
+        want = M.run_module("trend", M.trend_inputs(pushed())[0])["data"]["pushed_confidence"]
+        code, out, _ = run("trend", "--posts", str(self.put("posts.json", pushed())))
+        self.assertIn(f"(confidence {want:.3f})", out)
+
+    def test_the_text_output_of_a_small_sample_says_low_sample_and_is_at_most_mixed(self):
+        code, out, err = run("trend", "--posts", str(self.put("posts.json", pushed(12))))
+        self.assertEqual(code, 0, err)
+        answer = out.splitlines()[1]
+        self.assertIn("sample of 12 posts", answer)
+        self.assertIn("LOW SAMPLE", answer)
+        self.assertNotIn("PUSHED_LIKELY", answer)
+
+    def test_the_json_output_and_a_run_with_no_answer_are_not_changed(self):
+        code, out, _ = run("trend", "--posts", str(self.put("posts.json", pushed())), "--json")
+        self.assertEqual(json.loads(out)["data"]["label"], "PUSHED_LIKELY")
+        self.assertNotIn("answer:", out)
+        code, out, _ = run("trend", "--posts", str(self.put("one.json", pushed(1))))
+        self.assertNotIn("answer:", out)
+
     def test_the_command_needs_a_claim_and_a_real_file(self):
         posts = self.put("posts.json", pushed())
         code, _, err = run("trend", "--posts", str(posts), "--report", str(self.report()))

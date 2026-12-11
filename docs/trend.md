@@ -30,6 +30,10 @@ python skills/fake-news-bullshit-firewall/scripts/fnbf.py trend --posts posts.js
 python skills/fake-news-bullshit-firewall/scripts/fnbf.py trend --posts posts.json --report report.json --claim C1   # store in checks.spread of claim C1
 ```
 
+The text output starts with the answer, for example `answer: PUSHED_LIKELY (confidence 0.995), sample of 40 posts from 40 accounts; context for the claim, not a verdict, 0 points`
+(`ORGANIC_LIKELY`, `MIXED` or `PUSHED_LIKELY`; a small sample adds `LOW SAMPLE (at most MIXED)`), and then lists each signal, the leads and the limits. `--json` prints the whole result
+(`data.label`, `data.pushed_confidence`, `data.sample`).
+
 ## What it checks
 
 Young accounts (under 30 days, where the age is known), posts synchronised inside 15 minutes, near-identical texts from different accounts (word 4-shingles,
