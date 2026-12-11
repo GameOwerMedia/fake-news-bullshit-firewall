@@ -29,8 +29,16 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 - Text taken from a page or a checked post that the research glue prints outside a data block (sub-question text, run title, evidence title) is withheld
   when it reads like an instruction to an AI; the judge pack carries its spans only inside data blocks; the gate's own header and abstention tail are
   cut by exact match, so a paragraph of the analyst that starts with the same words is no longer dropped.
+- The answer gate says what it did not check. A sentence with no citation, number, date, name or tag keeps the label NON-FACTUAL, but its result now
+  has `checked: false` and the flag "not checked: no citation, number, date, name or tag"; the header and the JSON summary count such sentences
+  (`unchecked_untagged`) and the text header prints "Not checked (no citation or tag): N." (with a hint to use `--strict-untagged` when N is above
+  zero); a gated report adds the counts of its claims and `render` shows the line in English and Polish. Questions, tagged sentences, abstention lines
+  and short lines are `checked: false` but are not counted. `--strict-untagged` has a help text on both gate commands, the MCP tool `gate_check` takes
+  it as a boolean `strict_untagged` (default false), and the skill's own workflow (SKILL.md) now runs the gate with it and tags opinion and summary
+  sentences.
 
 ### Fixed
+- The help of `research evidence --items` says it takes a path to a JSON file (passing the JSON inline gave "cannot read").
 - The OCR stage reports a failed stage instead of "no text": the worker names every frame that raised or came back empty with an engine warning, the time
   budget scales with the number of keyframes (150 s per frame, 600 s to 3 h, `FNBF_OCR_SECONDS_PER_FRAME`), and the report carries `media.stages.ocr` and a
   "STAGE FAILED" limitation. One full run had failed four media tests with "OCR read nothing" and passed on a repeat; the cause of that single run is not

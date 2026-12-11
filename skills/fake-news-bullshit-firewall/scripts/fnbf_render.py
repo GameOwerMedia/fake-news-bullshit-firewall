@@ -37,6 +37,8 @@ LABELS = {
         "level_partial": "{n} of {m} FACT/QUOTE claims still unchecked", "leads": "Leads (search hits, not evidence yet)", "attribution": "Attribution", "crossexam": "Cross-examination", "context": "context only: a private person's words", "media": "Media", "hint": "hint", "hints": "Media hints (aids for a human, not findings)", "before": "before", "after": "after", "cuts": "picture cuts", "audio": "audio events", "rimg": "Reverse image search (manual, not queried)", "earliest": "Earliest appearance (manual)", "provenance": "Provenance", "draft": "Draft: claims were extracted mechanically and are not researched yet; verdicts are pending.", "points": "points", "weight": "weight", "origins": "independent origins",
         "counts": "FACT/QUOTE claims checked", "not_judged": "labelled, not judged",
         "gate": "Answer gate", "gate_line": "{sentences} sentences checked, {factual} factual. Supported by span: {span}. Single source: {single}. Unsupported: {unsup} ({how}). Contested: {cont}. Non-factual: {non}.",
+        "gate_unchecked": "Not checked (no citation or tag): {n}.",
+        "gate_unchecked_hint": "Run the gate with --strict-untagged to require a citation or a tag on every sentence.",
         "gate_missing": "A research run was attached to this report, but the answer gate was not run on it: the rationales are not checked against the fetched pages.",
         "gate_not_gated": "Claims whose rationale was not gated, because its evidence did not come from the research run",
         "gate_how_removed": "removed", "gate_how_marked": "marked", "gate_how_none": "none", "gate_ent": "Entailment", "gate_abstain": "Not found in the fetched sources",
@@ -53,6 +55,8 @@ LABELS = {
         "level_partial": "{n} z {m} twierdzeń FACT/QUOTE jeszcze niesprawdzonych", "leads": "Tropy (wyniki wyszukiwania, jeszcze nie dowody)", "attribution": "Atrybucja", "crossexam": "Krzyżowe przesłuchanie", "context": "tylko kontekst: słowa osoby prywatnej", "media": "Media", "hint": "wskazówka", "hints": "Wskazówki z mediów (pomoc dla człowieka, nie ustalenia)", "before": "przed", "after": "po", "cuts": "cięcia obrazu", "audio": "zdarzenia w dźwięku", "rimg": "Odwrotne wyszukiwanie obrazem (ręczne, bez zapytań)", "earliest": "Najwcześniejsze wystąpienie (ręcznie)", "provenance": "Pochodzenie", "draft": "Szkic: twierdzenia wyciągnięto automatycznie i nie zostały jeszcze zbadane; werdykty czekają.", "points": "pkt", "weight": "waga", "origins": "niezależne źródła pochodzenia",
         "counts": "sprawdzone twierdzenia FACT/QUOTE", "not_judged": "oznaczone, nie oceniane",
         "gate": "Bramka odpowiedzi", "gate_line": "Sprawdzono {sentences} zdań, w tym {factual} faktograficznych. Poparte fragmentem: {span}. Jedno źródło: {single}. Niepoparte: {unsup} ({how}). Sporne: {cont}. Niefaktograficzne: {non}.",
+        "gate_unchecked": "Niesprawdzone (bez cytatu ani znacznika): {n}.",
+        "gate_unchecked_hint": "Uruchom bramkę z --strict-untagged, żeby wymagać cytatu albo znacznika przy każdym zdaniu.",
         "gate_missing": "Do raportu dołączono przebieg badania, ale bramka odpowiedzi nie została na nim uruchomiona: uzasadnienia nie są sprawdzone z pobranymi stronami.",
         "gate_not_gated": "Twierdzenia, których uzasadnienia nie bramkowano, bo dowody nie pochodzą z przebiegu badania",
         "gate_how_removed": "usunięte", "gate_how_marked": "oznaczone", "gate_how_none": "brak", "gate_ent": "Wynikanie (entailment)", "gate_abstain": "Nie znaleziono w pobranych źródłach",
@@ -204,6 +208,9 @@ def _gate_section(gate, L, researched=False) -> list:
                                  non=lb.get("NON-FACTUAL", 0))
     first = ", ".join(f"{g} {n}" for g, n in (h.get("first_failing_gate") or {}).items() if n)
     out = [f"## {L['gate']}", "", f"> {_md(line)}"]
+    unchecked = h.get("unchecked_untagged")
+    if isinstance(unchecked, int) and not isinstance(unchecked, bool):
+        out.append(f"> {L['gate_unchecked'].format(n=unchecked)}" + (f" {L['gate_unchecked_hint']}" if unchecked > 0 else ""))
     if first:
         out.append(f"> First failing gate: {_md(first)}.")
     out.append(f"> {L['gate_ent']}: {_md(h.get('entailment', 'not checked'))}.")

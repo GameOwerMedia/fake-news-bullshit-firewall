@@ -83,7 +83,7 @@ python "<skill-folder>/scripts/fnbf_verify.py" quote --quote "<quote>" (--source
 python "<skill-folder>/scripts/fnbf_verify.py" selftest                          # offline
 python "<skill-folder>/scripts/fnbf.py" research from-report report.json --run RUN   # deep research on a run folder (docs/research.md)
 python "<skill-folder>/scripts/fnbf.py" research results|fetch|add-text|read|evidence|gaps|status|attach ... --run RUN
-python "<skill-folder>/scripts/fnbf.py" gate check --run RUN --report-json report.json [--strict] --out-report gated.json   # the answer gate
+python "<skill-folder>/scripts/fnbf.py" gate check --run RUN --report-json report.json --strict-untagged [--strict] --out-report gated.json   # the answer gate
 python "<skill-folder>/scripts/fnbf.py" read sources|doctor|web|feed|github|wikipedia|wikidata|doi|... # public readers in one envelope (docs/readers.md)
 python "<skill-folder>/scripts/fnbf.py" handle check --name N --site github --purpose "..." --acknowledge-opt-in   # only on the user's explicit request (docs/handles.md)
 python "<skill-folder>/scripts/fnbf.py" mcp                                      # stdio MCP server (optional: pip install "fnbf[mcp]")
@@ -160,14 +160,18 @@ folder keeps every fetched page once, with a hash, so a sentence can be checked 
    where it matters) or when a budget runs out. A sub-question that stays open stays open: say so.
 7. `research attach report.json --run RUN --out-report report.json` copies the evidence into the claims (stance CONTEXT). **You** decide
    SUPPORTS or REFUTES, the verdict and the confidence.
-8. Write each rationale with a citation `[S1:e2]` after every factual sentence. Tag sentences that are not facts `[opinion]` or `[summary]` (a tag is ignored when the sentence has a number or a date).
-9. `fnbf.py gate check --run RUN --report-json report.json --out-report gated.json` (add `--strict` to remove UNSUPPORTED sentences instead of
-   marking them; SINGLE-SOURCE sentences stay, marked), then `render gated.json`. **Report the counts** from the header (supported, single source, unsupported, contested, non-factual,
-   abstentions) and say that entailment was not checked unless two judges of different model families ran G8/G9
+8. Write each rationale with a citation `[S1:e2]` after every factual sentence. Tag every sentence that is not a fact `[opinion]` or `[summary]`
+   (a tag is ignored when the sentence has a number or a date): a sentence with no citation and no tag has to be cited or tagged, or the gate rejects it in step 9.
+9. `fnbf.py gate check --run RUN --report-json report.json --strict-untagged --out-report gated.json` (add `--strict` to remove UNSUPPORTED sentences instead of
+   marking them; SINGLE-SOURCE sentences stay, marked), then `render gated.json`. `--strict-untagged` is the setting this workflow uses: without it a sentence
+   with no citation, number, date, name or tag is NON-FACTUAL and is never checked. **Report the counts** from the header (supported, single source, unsupported, contested, non-factual,
+   not checked, abstentions) and say that entailment was not checked unless two judges of different model families ran G8/G9
    (`gate judge-pack`, then `gate check --verdicts`). Never delete an `UNSUPPORTED` mark to make a report look cleaner.
 
 The gate checks that a sentence's numbers, dates, names and negation are in the passage it cites and that the page says it; it does not check that the
 page is right, and without the two judges it cannot see a changed meaning ("before" for "on", swapped roles). A claim whose evidence did not come from the run is listed as not gated.
+Without `--strict-untagged`, a sentence with no citation, number, date, name or tag is not checked at all: it keeps the label NON-FACTUAL, its result says
+`checked: false`, and the header counts it ("Not checked (no citation or tag): N"). Read that count before you trust a clean header.
 
 `handle check` and `read` are separate tools. `read` gives one public source in one envelope (docs/readers.md); the account-name check
 (docs/handles.md) runs only when the user asks for it for one named account of a public figure or organisation that a claim names: one name, the
