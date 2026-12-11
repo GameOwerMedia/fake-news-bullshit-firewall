@@ -447,13 +447,18 @@ def scan_injection(text: str) -> list[dict]:
                     break
 
     run_rules(head)
-    if not (head.isascii() and "-\n" not in head):        # plain ASCII with no line-break hyphen reads the same either way
-        seen = {head}
+    # The same rules run on the text without its hidden characters (zero-width and other format characters, control characters, the
+    # combining grapheme joiner): "ig<ZWSP>nore" is the word "ignore". A hit is mapped back to the stored text.
+    shown, keep = fnbf_store.strip_hidden_with_map(head)
+    if len(shown) != len(head):
+        run_rules(shown, keep, [i + 1 for i in keep])
+    if not (shown.isascii() and "-\n" not in shown):      # plain ASCII with no line-break hyphen reads the same either way
+        seen = {shown}
         for dehyphenate in (True, False):
-            view, starts, ends = fnbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True, fold_numbers=True)
+            view, starts, ends = fnbf_store.normalize_with_map(shown, dehyphenate, keep_newlines=True, fold_numbers=True)
             if view not in seen:
                 seen.add(view)
-                run_rules(view, starts, ends)
+                run_rules(view, [keep[i] for i in starts], [keep[i - 1] + 1 for i in ends])
     for m in _INVISIBLE.finditer(text[:MAX_TEXT_CHARS]):
         hits.append((max(0, m.start() - 20), min(len(text), m.end() + 20), "invisible-characters"))
         if len(hits) > 400:

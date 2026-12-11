@@ -123,7 +123,10 @@ How the gate reads some inputs, so that its verdicts are not a surprise:
   1234); in Polish the reverse. A figure that looks like a number but cannot be parsed (`1.234.56`) is an anchor that nothing can match.
   A number written with a number character (`½`, `²`, `⑩`, `Ⅳ`, as in `CO₂`, `m²`, `U²³⁸`) makes the sentence factual and is compared as one
   token, exactly as written and never folded to other digits: `10⁸` is not in a span that says `108`, `2` is not found inside `2024`, and
-  `5 m²` is not `5 m2`. A sentence that carries such a token the span does not carry is UNSUPPORTED. Surrounding quotes and brackets are
+  `5 m²` is not `5 m2`. A token is the whole run of digits and number characters with their decimal and thousands separators, so the `10` of
+  `10⁸`, `1½` or `10,857` is never a number of its own. Hidden characters (zero-width and other format characters, control characters other than
+  whitespace, the combining grapheme joiner) are removed from the sentence and the span first, so `10<ZWSP>857` is `10857`.
+  A sentence that carries such a token the span does not carry is UNSUPPORTED. Surrounding quotes and brackets are
   stripped before the length of a sentence is counted, so a short quoted or bracketed sentence is checked like any other.
   `K` after a number is kelvin, `‰` is per mille (not percent), `hundred` scales the number before it.
 - **Names.** A prefix match of a name needs at least five shared letters and a length difference of at most two (`Mark` does not match

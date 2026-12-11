@@ -1144,6 +1144,22 @@ def test_a_sign_in_message_behind_an_escape_is_found_whatever_comes_after_it_in_
         assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", body[:80]
 
 
+def test_a_sign_in_message_under_a_key_that_is_written_twice_is_still_found():
+    rule = _gh()
+    for body in ('{"login":"fixtureowl","notice":"sign' + SP + 'in to continue","notice":"ok"}',                 # the later value replaces it in a parser
+                 '{"notice":"please' + SP + 'log' + SP + 'in","login":"fixtureowl","notice":"ok","notice":"fine"}',
+                 '{"login":"fixtureowl","a":{"e":"you must be logged in","e":null},"a":{"e":"x"}}',            # nested, in an object that is replaced too
+                 '{"login":"fixtureowl","list":[{"m":"please' + SP + 'sign' + SP + 'in","m":1}]}',
+                 '{"login":"fixtureowl","' + BS + 'u0061":"please' + SP + 'log' + SP + 'in","a":"ok"}'):      # two spellings of one key
+        assert "please sign in" not in body.lower() and "please log in" not in body.lower() and "sign in to continue" not in body.lower()
+        r = site(rule, "fixtureowl", net_with(rule, 200, body))
+        assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", body[:80]
+    ok = '{"login":"fixtureowl","notice":"fine","notice":"ok"}'                                                 # a repeated key with nothing to hide
+    assert site(rule, "fixtureowl", net_with(rule, 200, ok))["state"] == h.EXISTS
+    assert h._json_sign_in(json.loads('{"k":"a","k":"please log in"}', object_pairs_hook=h._object_with_pairs)) == (True, True)
+    assert json.loads('{"k":1,"k":2}', object_pairs_hook=h._object_with_pairs) == {"k": 2}                   # the parsed value is still the last one
+
+
 def test_an_answer_the_walk_could_not_read_to_its_end_is_no_answer_never_a_record_or_an_absence():
     rule = _gh()
     deep = '{"login":"fixtureowl","a":' + '{"a":' * 150 + '"x"' + "}" * 150 + "}"

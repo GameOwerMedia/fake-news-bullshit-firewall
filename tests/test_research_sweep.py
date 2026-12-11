@@ -327,6 +327,23 @@ class HopWalkTests(Base):
         self.assertIn("another address of the same host", out["refused"])
         self.assertNotIn("https://paper.example/page", net.calls)
 
+    def test_a_missing_robots_txt_answered_from_another_address_is_no_answer_however_the_address_differs(self):
+        for n, answered in enumerate(("https://paper.example/other/robots.txt", "https://paper.example:8443/robots.txt",
+                                      "https://paper.example/robots.txt?x=1", "http://paper.example/robots.txt",
+                                      "https://www.paper.example/robots.txt", "https://other.example/robots.txt")):
+            with self.subTest(answered=answered):
+                calls = []
+
+                def get(url, follow_redirects=True, deadline=None, _answered=answered):
+                    calls.append(url)
+                    if url.endswith("/robots.txt"):
+                        return {"status": 404, "headers": {}, "url": _answered, "body": b""}      # a fetcher that followed a redirect itself
+                    return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": page(url)}
+                eng, st = self.engine(get, sub=f"four{n}")
+                out = eng.fetch("https://paper.example/page")
+                self.assertIn("ROBOTS_UNCHECKED", out["refused"])
+                self.assertEqual(calls, ["https://paper.example/robots.txt"])
+
     def test_http_and_https_are_two_origins_for_robots_txt(self):
         net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"})
         eng, st = self.engine(net)

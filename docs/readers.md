@@ -109,7 +109,7 @@ Answers are classified from the body, not from the status alone: a 404 or a Blue
 site root or to a login path (also `login.php`) is a failure, not a successful read; a truncated body never yields `NOT_FOUND` on a phrase it could not see all of.
 A page is a login or bot-check wall by what it says (its title and visible text), never because a redirect led to it or because a script or class name contains `captcha`:
 a long page is refused only when its title is a bot-check title ("Access Denied", "Captcha | Example") or its title or first 600 characters carry a sign-in or bot-check sentence;
-a title that merely contains the phrase inside an article title is no block. The title counts wherever it sits in the document, text inside `noscript` counts as visible text, and a 404 or 410 stays `NOT_FOUND` unless its visible text carries a strong block phrase. What comes from outside is made plain before it is
+a title that merely contains the phrase inside an article title is no block. The title counts wherever it sits in the document. A title that is never closed is cut at 200 characters so that the page text after it can be read, and the whole document is then checked like a short page (weak phrases and a password input included), so the cut hides nothing. Text inside `noscript` counts as visible text, and a 404 or 410 stays `NOT_FOUND` unless its visible text carries a strong block phrase. What comes from outside is made plain before it is
 returned: counts are integers or left out, flags are booleans or left out, every string is cleaned and capped at 500 characters, and a source address carries
 no space, line break or angle bracket (they are percent-encoded), so it cannot end the header of a data block.
 

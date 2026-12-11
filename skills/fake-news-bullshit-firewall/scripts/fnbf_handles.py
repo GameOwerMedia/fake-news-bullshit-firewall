@@ -461,6 +461,18 @@ def _jget(obj, path: str):
     return cur
 
 
+class _Obj(dict):
+    """A JSON object as the parser sees it (a repeated key keeps its last value, as in every JSON reader) that also remembers every
+    key and value pair as written, so the sign-in walk still sees a value that a later pair of the same key replaced."""
+    pairs: list
+
+
+def _object_with_pairs(pairs: list) -> dict:
+    obj = _Obj(pairs)
+    obj.pairs = pairs
+    return obj
+
+
 class _Ctx:
     """One response prepared for signal matching. JSON is parsed once, lazily, and never trusted to parse."""
 
@@ -477,7 +489,7 @@ class _Ctx:
         if not self._parsed:
             self._parsed = True
             try:
-                self._json = json.loads(self.text)
+                self._json = json.loads(self.text, object_pairs_hook=_object_with_pairs)
             except (ValueError, RecursionError, MemoryError):
                 self._json = _MISSING
         return self._json
@@ -645,7 +657,7 @@ def _json_sign_in(obj) -> tuple[bool, bool]:
                 complete = False
                 continue
             if isinstance(o, dict):
-                for k, v in o.items():
+                for k, v in (o.pairs if isinstance(o, _Obj) else o.items()):          # every pair as written, a repeated key included
                     stack.append((k, depth + 1))
                     stack.append((v, depth + 1))
             else:
