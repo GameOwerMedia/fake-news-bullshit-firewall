@@ -271,6 +271,44 @@ def test_an_unclosed_title_is_cut_and_does_not_swallow_the_text_of_the_page():
     cr.html_to_text(big, budget=5.0)
 
 
+LONG_TAIL = "y" * 1500
+CLEAN_BODY = "<p>" + "A sentence of the page that is long enough to make the text more than fifteen hundred characters. " * 25 + "</p>"
+
+
+def test_the_cut_of_an_unclosed_title_never_hides_a_bot_check_phrase():
+    for html in ("<title>" + "x" * 200 + "access denied" + LONG_TAIL,                  # the phrase right after the cut, a long tail behind it
+                 "<title>" + "x" * 195 + "access denied" + LONG_TAIL,                  # the phrase straddles the cut
+                 "<title>" + "x" * 801 + "just a moment" + LONG_TAIL,                   # a strong phrase far beyond the head of the page
+                 "<title>Home" + "<p>" + "x " * 100 + "</p>" + "<p>Please solve the captcha.</p>" + CLEAN_BODY):
+        res, _ = web_of(html)
+        assert res["status"] == "PLATFORM_BLOCKED", html[:60]
+
+
+def test_the_cut_of_an_unclosed_title_never_hides_a_sign_in_wall():
+    walls = ("<title>Home" + " x" * 120 + "<p>Please sign in to continue.</p>" + CLEAN_BODY,
+             "<title>Home" + " x" * 120 + '<form><input type="password" name="p"></form>' + CLEAN_BODY,
+             "<title>" + "x" * 190 + '<input type="password">' + CLEAN_BODY)             # the cut would fall inside the tag
+    for html in walls:
+        res, _ = web_of(html)
+        assert res["status"] == "LOGIN_REQUIRED", html[:60]
+
+
+def test_an_unclosed_title_does_not_hide_a_phrase_after_the_limit_of_cuts_either():
+    html = "<title>" + "x" * 210 + "\n" * 1
+    html = html * (cr.MAX_UNCLOSED_TITLES + 1) + "<title>just a moment" + " z" * 60
+    res, _ = web_of(html)
+    assert res["status"] == "PLATFORM_BLOCKED"
+
+
+def test_a_page_with_an_unclosed_title_and_nothing_to_hide_is_still_read():
+    res, _ = web_of("<html><head><title>Home" + " x" * 150 + "<body>" + CLEAN_BODY)
+    assert res["status"] == "OK"
+    page = cr.html_to_text("<title>Home" + " x" * 150 + "<p>Body one.</p><title>Two" + " y" * 150 + "<p>Body two.</p>")
+    assert page["title_cut"] and "Body one." in page["flow"] and "Body two." in page["flow"] and "x x" in page["flow"]
+    closed = cr.html_to_text("<title>Plain</title><p>Body.</p>")
+    assert closed["title_cut"] is False and closed["flow"] == ""
+
+
 def test_a_not_found_page_with_an_unclosed_title_is_a_bot_check_only_when_what_a_visitor_reads_says_so():
     wall = "<p>Checking your browser before accessing the site. This takes a few seconds.</p>"
     res, _ = web_of("<html><head><title>Not found" + " x" * 150 + "<body>" + wall, status=404)

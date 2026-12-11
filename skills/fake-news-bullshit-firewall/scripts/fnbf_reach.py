@@ -142,6 +142,8 @@ def _visible_text(raw: str) -> str:
         d = html_to_text(raw, budget=2.0)
     except _Budget:
         d = {"title": "", "text": re.sub(r"(?is)<(script|style)\b.*?</\1\s*>|<[^>]*>", " ", raw), "noscript": ""}
+    if d.get("title_cut"):                         # a title that was cut still counts in full: the whole document is read
+        return (d["flow"] + "\n" + d["noscript"]).lower()
     return (d["title"] + "\n" + d["text"] + "\n" + d["noscript"]).lower()
 
 
@@ -325,9 +327,10 @@ class _Budget(Exception):
 
 
 class _TextExtractor(HTMLParser):
-    def __init__(self):
+    def __init__(self, flow: bool = False):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.flow: list[str] | None = [] if flow else None      # title text and page text in reading order (kept for a document whose title was cut)
         self.title = ""
         self.meta: dict[str, str] = {}
         self.canonical = ""
@@ -377,6 +380,8 @@ class _TextExtractor(HTMLParser):
             self._skip += 1
         elif tag in _BLOCK_TAGS and not self._in_head:
             self.parts.append("\n")
+            if self.flow is not None:
+                self.flow.append("\n")
 
     def handle_endtag(self, tag):
         if tag == "head":
@@ -392,6 +397,8 @@ class _TextExtractor(HTMLParser):
             self._skip = max(0, self._skip - 1)
         elif tag in _BLOCK_TAGS and not self._in_head:
             self.parts.append("\n")
+            if self.flow is not None:
+                self.flow.append("\n")
 
     def handle_data(self, data):
         if self._ld is not None:
@@ -399,6 +406,8 @@ class _TextExtractor(HTMLParser):
             return
         if self._in_title:
             self.title += data
+            if self.flow is not None:
+                self.flow.append(data)
             return
         if self._ns and self._skip == self._ns and self._ns_len < 20_000:     # inside noscript only, not inside a script or style within it
             self.noscript.append(data)
@@ -406,6 +415,8 @@ class _TextExtractor(HTMLParser):
         if self._skip or self._in_head or self._len > MAX_TEXT_CHARS * 2:
             return
         self.parts.append(data)
+        if self.flow is not None:
+            self.flow.append(data)
         self._len += len(data)
 
 
@@ -415,12 +426,18 @@ _TITLE_OPEN = re.compile(r"<title\b[^>]{0,200}>", re.I)
 _TITLE_CLOSE = re.compile(r"</title\b", re.I)
 
 
-def _close_open_titles(html: str) -> str:
-    """A <title> that is never closed would swallow the whole rest of the page into the title (an HTML parser reads everything
-    up to </title> as the title's text): it is closed after UNCLOSED_TITLE_MAX characters, so the page text after it is still
-    read. A rest that opens another unclosed title is cut the same way, up to MAX_UNCLOSED_TITLES times."""
-    out, done, pos, cuts = [], 0, 0, 0                 # done: how much of the document is already in out
-    while cuts < MAX_UNCLOSED_TITLES:
+_PASSWORD_INPUT = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']?\s*password", re.I)
+
+
+def _close_open_titles(html: str) -> tuple[str, list[str]]:
+    """(html, cut): a <title> that is never closed would swallow the whole rest of the page into the title (an HTML parser reads
+    everything up to </title> as the title's text): it is closed after UNCLOSED_TITLE_MAX characters (a tag that the cut would
+    split is finished first), so the page text after it is still read. A rest that opens another unclosed title is cut the same
+    way, up to MAX_UNCLOSED_TITLES times. ``cut`` is the markup that sits in such titles, as written (the last one to the end of
+    the document when the limit stopped the cutting): the cut decides what is shown as the title and never what is looked at, so
+    the readers check all of it."""
+    out, done, pos, cut_raw = [], 0, 0, []             # done: how much of the document is already in out
+    while len(cut_raw) < MAX_UNCLOSED_TITLES:
         m = _TITLE_OPEN.search(html, pos)
         if m is None:
             break
@@ -429,18 +446,28 @@ def _close_open_titles(html: str) -> str:
             pos = c.end()                              # a closed title: nothing to do
             continue
         cut = m.end() + UNCLOSED_TITLE_MAX
+        if html.rfind("<", m.end(), cut) > html.rfind(">", m.end(), cut):      # the cut would fall inside a tag: finish the tag
+            end = html.find(">", cut, cut + UNCLOSED_TITLE_MAX)
+            if end >= 0:
+                cut = end + 1
         out.append(html[done:cut])
         out.append("</title>")
+        cut_raw.append(html[m.end():cut])
         done = pos = cut
-        cuts += 1
+    else:
+        m = _TITLE_OPEN.search(html, pos)              # the limit was reached: a title still open swallows the rest in the parser
+        if m is not None and _TITLE_CLOSE.search(html, m.end()) is None:
+            cut_raw.append(html[m.end():])
     out.append(html[done:])
-    return "".join(out)
+    return "".join(out), cut_raw
 
 
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
-    """Readable text plus page metadata. Raises _Budget if the page takes too long to parse."""
-    html = _close_open_titles(html)
-    ex = _TextExtractor()
+    """Readable text plus page metadata. Raises _Budget if the page takes too long to parse. A document with a title that was never
+    closed has its title cut (see _close_open_titles); ``title_cut`` says so and ``flow`` then holds the whole visible text of the
+    document in reading order, the cut titles included, one space between words."""
+    html, cut_raw = _close_open_titles(html)
+    ex = _TextExtractor(flow=bool(cut_raw))
     deadline = time.monotonic() + budget
     for i in range(0, len(html), 32768):
         ex.feed(html[i:i + 32768])
@@ -471,7 +498,8 @@ def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
             "headline": ld.get("headline", ""), "description": (ex.meta.get("og:description") or ex.meta.get("description") or "")[:500],
             "site_name": ex.meta.get("og:site_name", "")[:200], "author": ex.meta.get("author", "")[:200],
             "noindex": "noindex" in ex.meta.get("robots", "").lower(), "feeds": ex.feeds,
-            "has_password_input": ex.has_password_input, "refresh": ex.meta.get("refresh", "")[:200],
+            "has_password_input": ex.has_password_input or any(_PASSWORD_INPUT.search(c) for c in cut_raw),
+            "title_cut": bool(cut_raw), "flow": " ".join("".join(ex.flow).split()) if ex.flow is not None else "", "refresh": ex.meta.get("refresh", "")[:200],
             "noscript": " ".join("".join(ex.noscript).split())[:2000]}
 
 
@@ -904,24 +932,26 @@ class Reach:
         final = urllib.parse.urlsplit(resp.url)
         req = urllib.parse.urlsplit(url)
         fh, rh = _host(resp.url), _host(url)
+        cut = page["title_cut"]                                       # a title was never closed: the cut only decides what is shown as the title,
         short = len(text) < SHORT_TEXT
+        whole = short or cut                                          # and the whole document is checked the way a short page is, weak phrases included
         noscript = page["noscript"].lower()                           # shown when scripts are off: it counts as visible text
-        visible = (page["title"] + "\n" + text + "\n" + noscript).lower()    # what a reader sees: a script or a class name does not make a page a bot check
+        visible = ((page["flow"] if cut else page["title"] + "\n" + text) + "\n" + noscript).lower()    # what a reader sees: a script or a class name does not make a page a bot check
         head = (page["title"] + "\n" + text[:HEAD_CHARS] + "\n" + noscript[:HEAD_CHARS]).lower()      # where a wall page says what it is, however long the rest of it is
         on_login_path = bool(_LOGIN_PATH.search(final.path))
         if (on_login_path and not _LOGIN_PATH.search(req.path)) or (
                 fh != rh and fh.startswith(("login.", "signin.", "sign-in.", "accounts.", "consent."))):
             run.fail(LOGIN_REQUIRED, "the request was redirected to a login page")
             return None
-        if any(m in visible for m in _CHALLENGE) if short else (
+        if any(m in visible for m in _CHALLENGE) if whole else (
                 any(m in head for m in _CHALLENGE if m not in _CHALLENGE_WEAK) or _title_is_block(page["title"])):
             run.fail(PLATFORM_BLOCKED, "the page is a bot check or captcha; no way around it is attempted")
             return None
         if req.path not in ("", "/") and final.path in ("", "/"):
             run.fail(UPSTREAM_BROKEN, "the request was redirected to the site root instead of the requested page")
             return None
-        if (short and (page["has_password_input"] or any(m in visible for m in _LOGIN_TEXT))) or (
-                not short and (any(m in head for m in _LOGIN_TEXT) or (on_login_path and page["has_password_input"]))):
+        if (whole and (page["has_password_input"] or any(m in visible for m in _LOGIN_TEXT))) or (
+                not whole and (any(m in head for m in _LOGIN_TEXT) or (on_login_path and page["has_password_input"]))):
             run.fail(LOGIN_REQUIRED, "the page asks the visitor to sign in")
             return None
         paywalled = any(m in low for m in _PAYWALL_TEXT)
