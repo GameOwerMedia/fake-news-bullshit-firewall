@@ -1150,10 +1150,10 @@ def test_an_answer_the_walk_could_not_read_to_its_end_is_no_answer_never_a_recor
     wide = '{"login":"fixtureowl","pad":[' + ",".join(["0"] * 60_000) + "]}"
     for body in (deep, wide):
         r = site(rule, "fixtureowl", net_with(rule, 200, body))
-        assert r["state"] == h.UNKNOWN and r["error_code"] == "JSON_NOT_READ_IN_FULL", (r["state"], r["error_code"])
+        assert r["state"] == h.UNKNOWN and r["error_code"] == "ANSWER_TOO_LARGE", (r["state"], r["error_code"])
     absent = {**rule, "absence": [{"type": "status", "values": [404]}]}
     r = site(absent, "fixtureowl", net_with(absent, 404, deep))
-    assert r["state"] == h.UNKNOWN and r["error_code"] == "JSON_NOT_READ_IN_FULL"
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "ANSWER_TOO_LARGE"
     ok = '{"login":"fixtureowl","a":' + '{"a":' * 60 + '"x"' + "}" * 60 + "}"        # nested, but read to its end
     assert site(rule, "fixtureowl", net_with(rule, 200, ok))["state"] == h.EXISTS
 

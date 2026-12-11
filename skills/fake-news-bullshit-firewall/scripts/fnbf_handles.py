@@ -710,8 +710,8 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     if login_text:
         return out(BLOCKED, "LOGIN_REQUIRED", "the answer asks the visitor to sign in; this is not evidence about the account")
     if not json_complete:
-        return out(UNKNOWN, "JSON_NOT_READ_IN_FULL", "the JSON answer is too large or too deeply nested to be read to its end; "
-                                                        "a sign-in message could be hiding in the part that was not read, so it says nothing about the account")
+        return out(UNKNOWN, "ANSWER_TOO_LARGE", "the answer is too large or too deeply nested to be read to the end; "
+                                                        "this is not evidence about the account")
     pres = rule["presence"]
     present = status in pres["status"] and _marker_hit(pres["marker"], ctx)
     absent_sig = next((s for s in rule["absence"] if _signal_hit(s, ctx)), None)

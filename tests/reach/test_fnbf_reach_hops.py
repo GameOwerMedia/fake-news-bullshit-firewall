@@ -259,10 +259,14 @@ def test_an_unclosed_title_is_cut_and_does_not_swallow_the_text_of_the_page():
     wall = "<p>Checking your browser before accessing the site. This takes a few seconds.</p>"
     html = "<html><head><title>Home" + " x" * 150 + "<body>" + wall
     page = cr.html_to_text(html)
-    assert len(page["title"]) <= cr.TITLE_MAX and "checking your browser" in page["text"].lower()
+    assert len(page["title"]) <= cr.UNCLOSED_TITLE_MAX and "checking your browser" in page["text"].lower()
     closed = cr.html_to_text("<html><head><title>Plain title</title></head><body><p>Body text.</p></body></html>")
     assert (closed["title"], closed["text"]) == ("Plain title", "Body text.")
     assert cr.html_to_text("<title>" + "t" * 1000 + "</title><p>Body.</p>")["title"] == "t" * 300           # a closed title is as before
+    two = cr.html_to_text("<html><head><title>One" + " x" * 150 + "<title>Two" + " y" * 150 + "<body><p>Checking your browser before accessing the site.</p>")
+    assert "checking your browser" in two["text"].lower() and len(two["title"]) <= 2 * cr.UNCLOSED_TITLE_MAX      # a second unclosed title is cut too
+    many = cr.html_to_text("<title>t " * 60 + "<p>Text after many titles.</p>")
+    assert isinstance(many["text"], str)                                                                      # beyond the limit the rest stays in the last title: no crash, no loop
     big = "<title" * 40000                                        # no closing angle bracket anywhere: no quadratic scan
     cr.html_to_text(big, budget=5.0)
 

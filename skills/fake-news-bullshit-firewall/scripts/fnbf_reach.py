@@ -409,26 +409,37 @@ class _TextExtractor(HTMLParser):
         self._len += len(data)
 
 
-TITLE_MAX = 200                                   # an unclosed <title> is cut here: the rest of the page is the page, not the title
+UNCLOSED_TITLE_MAX = 200                          # characters kept of a <title> that is never closed: the rest of the document is read as the page
+MAX_UNCLOSED_TITLES = 20                          # unclosed titles cut in one document
 _TITLE_OPEN = re.compile(r"<title\b[^>]{0,200}>", re.I)
 _TITLE_CLOSE = re.compile(r"</title\b", re.I)
 
 
-def _close_open_title(html: str) -> str:
+def _close_open_titles(html: str) -> str:
     """A <title> that is never closed would swallow the whole rest of the page into the title (an HTML parser reads everything
-    up to </title> as the title's text): it is closed after TITLE_MAX characters, so the page text after it is still read."""
-    last = None
-    for last in _TITLE_OPEN.finditer(html):
-        pass
-    if last is None or _TITLE_CLOSE.search(html, last.end()):
-        return html
-    cut = last.end() + TITLE_MAX
-    return html[:cut] + "</title>" + html[cut:]
+    up to </title> as the title's text): it is closed after UNCLOSED_TITLE_MAX characters, so the page text after it is still
+    read. A rest that opens another unclosed title is cut the same way, up to MAX_UNCLOSED_TITLES times."""
+    out, done, pos, cuts = [], 0, 0, 0                 # done: how much of the document is already in out
+    while cuts < MAX_UNCLOSED_TITLES:
+        m = _TITLE_OPEN.search(html, pos)
+        if m is None:
+            break
+        c = _TITLE_CLOSE.search(html, m.end())
+        if c is not None:
+            pos = c.end()                              # a closed title: nothing to do
+            continue
+        cut = m.end() + UNCLOSED_TITLE_MAX
+        out.append(html[done:cut])
+        out.append("</title>")
+        done = pos = cut
+        cuts += 1
+    out.append(html[done:])
+    return "".join(out)
 
 
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
     """Readable text plus page metadata. Raises _Budget if the page takes too long to parse."""
-    html = _close_open_title(html)
+    html = _close_open_titles(html)
     ex = _TextExtractor()
     deadline = time.monotonic() + budget
     for i in range(0, len(html), 32768):
